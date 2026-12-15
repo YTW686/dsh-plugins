@@ -345,3 +345,102 @@ test("card supports summary view, empty baseURL disabled state, filters, Copy co
 	assert.ok(buttons.some((b) => textOf(b) === "复制"), "Copy button rendered in pending login");
 	assert.ok(findAll(full, "code").some((c) => textOf(c) === "XYZ-123"), "Selectable device code rendered");
 });
+
+test("the card follows the shared Account → Connection → Usage → Models layout", () => {
+	const react = makeReact();
+	const { registrations, dictionaries } = mount(react);
+	const Card = registrations.find((entry) => entry.options.name === "plugins.bundle.config").component;
+	const tree = react.render(Card, { t: translator(dictionaries) });
+	const titles = findAll(tree, "h3")
+		.filter((node) => node.props?.className === "odp-section-title")
+		.map((node) => textOf(node));
+	assert.deepEqual(titles, ["OpenDesign 账号登录", "连接", "用量与额度", "模型"]);
+	assert.match(textOf(tree), /正在读取模型配置…/);
+	// Refresh stays available in the empty state so a failed/empty catalog can be retried.
+	assert.ok(findAll(tree, "button").some((node) => textOf(node) === "刷新列表"));
+});
+
+test("the unified card renders quota details and two-line model rows", () => {
+	const now = Date.now();
+	const react = makeReact({
+		0: { ok: true, baseURL: "https://amr-link.open-design.ai/v1", defaultApi: "openai-completions", showUsage: true, keyConfigured: true, accountConfigured: true, accountEmail: "a@b.c" },
+		1: {
+			ok: true,
+			modelSource: "catalog",
+			served: [{ id: "m1" }],
+			configured: [{ id: "m1" }],
+			candidates: [
+				{ id: "m1", name: "Model 1", api: "openai-completions", contextWindow: 128000, maxTokens: 8192, input: ["text", "image"], reasoning: true, creditMultiplier: 2, tierAvailability: { go: { available: true } } },
+				{ id: "m2", name: "Model 2", api: "anthropic-messages", input: ["text"] }
+			],
+			media: [{ id: "img" }]
+		},
+		2: {
+			ok: true,
+			showUsage: true,
+			quota: {
+				ok: true,
+				windows: [{ id: "5h", label: "5 小时", percent: 40, remaining: 60, limit: 100, resetAt: now + 3600000 }],
+				plan: { name: "Go", daysLeft: 3 },
+				asOf: now
+			}
+		},
+		6: new Set(["m1"]),
+		7: new Set(["m1"])
+	});
+	const { registrations, dictionaries } = mount(react);
+	const Card = registrations.find((entry) => entry.options.name === "plugins.bundle.config").component;
+	const tree = react.render(Card, { t: translator(dictionaries) });
+	const text = textOf(tree);
+	assert.match(text, /1 个模型已启用/);
+	assert.match(text, /当前仅提供所选模型/);
+	assert.match(text, /剩余 40% · 60 \/ 100 积分/);
+	const rows = findAll(tree, "label").filter((node) => node.props?.className === "odp-cand");
+	assert.equal(rows.length, 2);
+	const firstRow = textOf(rows[0]);
+	assert.match(firstRow, /Model 1/);
+	assert.match(firstRow, /m1 · Chat Completions · 128,000 上下文 · 8,192 输出 · 图文 · 推理 · 2× 额度倍率 · 可用套餐：go/);
+});
+
+test("the card surfaces duplicate routes and availability-check cleanup", () => {
+	const conflict = {
+		provider: "opendesign",
+		settingsNs: "llm-pi-ai",
+		settingsPath: ["providers", "opendesign"],
+		modelCount: 2,
+		removable: true
+	};
+	const react = makeReact({
+		22: { ok: false, text: "以下模型网关仍在列出，但提供方已不再提供：m1（已检查 1 个 · 10 ms）" },
+		23: ["m1"],
+		24: [conflict]
+	});
+	const { registrations, dictionaries } = mount(react);
+	const Card = registrations.find((entry) => entry.options.name === "plugins.bundle.config").component;
+	const tree = react.render(Card, { t: translator(dictionaries) });
+	const text = textOf(tree);
+	assert.match(text, /模型重复了/);
+	assert.match(text, /检测到 opendesign（llm-pi-ai）也在配置 OpenDesign/);
+	assert.match(text, /（2 个模型）/);
+	assert.match(text, /以下模型网关仍在列出/);
+	assert.match(text, /移除这些模型并保存/);
+	const buttons = findAll(tree, "button");
+	assert.ok(buttons.some((node) => textOf(node) === "删掉 opendesign"));
+	assert.ok(buttons.some((node) => textOf(node) === "移除这些模型并保存"));
+	assert.ok(buttons.some((node) => textOf(node) === "检查模型可用性"));
+	const rows = findAll(tree, "div").map((node) => node.props?.className).filter((name) => typeof name === "string");
+	assert.ok(rows.includes("odp-line odp-warn"));
+	assert.ok(rows.includes("odp-line odp-err"));
+});
+
+test("the account badge reports the runtime key, not just the stored account", () => {
+	const react = makeReact({
+		0: { ok: true, baseURL: "https://amr-link.open-design.ai/v1", defaultApi: "openai-completions", showUsage: true, keyConfigured: false, accountConfigured: true, accountEmail: "a@b.c" }
+	});
+	const { registrations, dictionaries } = mount(react);
+	const Card = registrations.find((entry) => entry.options.name === "plugins.bundle.config").component;
+	const tree = react.render(Card, { t: translator(dictionaries) });
+	const text = textOf(tree);
+	assert.match(text, /尚未登录/);
+	assert.doesNotMatch(text, /已登录可用/);
+});

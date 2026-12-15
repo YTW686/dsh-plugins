@@ -17,6 +17,7 @@ Shared compatibility boundary, dependency-free schema/catalog builders, `@earend
 | `@yumusb/dsh-plugin-kit/pi-wire` | Protocol-independent `@earendil-works/pi-ai` bridge (`SUPPORTED_PROTOCOLS`, `endpointFor`, `toPiModel`, `toPiContext`, `mapUsage`, `classifyPiAiError`, `mapStopReason`, `streamVia`) |
 | `@yumusb/dsh-plugin-kit/host-helpers` | Settings generation binding, conflict-tolerant adapter registration, duplicate-route scanner/remover, wire credential probing, CSRF-hardened JSON route helpers, and self-hosted bundle mounting (`createSettingsBinding`, `createAdapterRegistrar`, `findConflictingRoutes`, `createConflictReporter`, `defaultModelProvider`, `removeConflictingRoute`, `probeWireCredential`, `completionPath`, `probeBody`, `availabilityOf`, `responseText`, `settingsValue`, `resolveCredential`, `requireCredential`, `readJsonBody`, `jsonResponse`, `uiLocale`, `mapLimit`, `wireBase`, `assertMutationRequest`, `shortHash`, `injectGraphRow`, `mountClientBundle`) |
 | `@yumusb/dsh-plugin-kit/testing` | Plugin manifest & metadata test utilities (`DSH_SUPPORTED_RANGE`, `DSH_HOST_PEERS`, `assertDshPluginManifest`) |
+| `@yumusb/dsh-plugin-kit/client-theme` | Shared settings-card and sidebar usage-widget stylesheet source (`CARD_PREFIXES`, `cardCss(prefix)`, `usageWidgetCss(kind)`) embedded into each plugin's browser bundle by `pnpm sync:ui` |
 
 ## License
 

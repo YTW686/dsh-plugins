@@ -26,6 +26,7 @@ window.__ModuleLoader__.load({
 		const NS = "dsh-opendesign-plus";
 		const zh = {
 			"title": "OpenDesign Plus",
+			"title.count": "{n} 个模型已启用",
 			"desc": "把 OpenDesign 网关接成独立 LLM 路由：实时读取模型目录、选择启用的模型、查看订阅额度与重置卡。",
 			"loading": "读取中…",
 			"section.connection": "连接",
@@ -50,6 +51,17 @@ window.__ModuleLoader__.load({
 			"btn.applyCount": "启用所选 ({n})",
 			"btn.disableAll": "停用全部模型",
 			"btn.discard": "放弃更改",
+			"btn.checking": "检查中…",
+			"btn.check": "检查模型可用性",
+			"check.ok": "已检查 {n} 个模型，全部可用 · {ms} ms",
+			"check.blocked": " · 另有被政策或地区限制的：{ids}",
+			"check.unavailable": "以下模型网关仍在列出，但提供方已不再提供：{ids}（已检查 {n} 个 · {ms} ms）",
+			"check.unknown": "以下模型未能确认状态（凭据、网络或协议问题）：{ids}（已检查 {n} 个 · {ms} ms）",
+			"check.restricted": "已检查 {n} 个模型，其中以下被政策或地区限制：{ids}（{ms} ms）",
+			"check.failed": "检查失败：{msg}",
+			"check.removed": "已移除并保存：{ids}（现在启用 {n} 个）",
+			"check.dirty": "当前有未应用的改动，请先点「启用所选」或「放弃更改」，再移除这些模型。",
+			"check.drop": "移除这些模型并保存",
 			"btn.refreshUsage": "刷新用量",
 			"btn.clear": "清空",
 			"btn.clearVisible": "取消显示项",
@@ -59,6 +71,13 @@ window.__ModuleLoader__.load({
 			"btn.copy": "复制",
 			"btn.copied": "已复制",
 			"dirty": "有未保存的更改",
+			"conflict.title": "模型重复了",
+			"conflict.body": "检测到 {provider}（{ns}）也在配置 OpenDesign，所以这些模型会出现两次。",
+			"conflict.models": "（{n} 个模型）",
+			"conflict.remove": "删掉 {provider}",
+			"conflict.removing": "移除中…",
+			"conflict.removed": "已移除路由 {provider}。",
+			"conflict.failed": "移除失败：{msg}",
 			"status.saved": "已保存。",
 			"status.saveFailed": "保存失败：{msg}",
 			"status.testing": "测试中…",
@@ -68,6 +87,9 @@ window.__ModuleLoader__.load({
 			"status.applied": "已启用 {n} 个模型。",
 			"status.applyNone": "已停用全部模型，模型选择器中将不再显示。",
 			"status.applyFailed": "应用失败：{msg}",
+			"models.loading": "正在读取模型配置…",
+			"models.all": "尚未固定模型清单，当前提供全部可用模型。",
+			"models.selected": "当前仅提供所选模型；取消全部勾选即可停用。",
 			"models.none": "还没有可用模型：完成上方「OpenDesign 账号登录」后点「刷新列表」。",
 			"models.noMatch": "没有匹配的模型。",
 			"models.count": "{picked} / {total} 个已选",
@@ -141,6 +163,7 @@ window.__ModuleLoader__.load({
 		};
 		const en = {
 			"title": "OpenDesign Plus",
+			"title.count": "{n} model(s) enabled",
 			"desc": "Wire the OpenDesign gateway as a standalone LLM route: live model catalog, model selection, and subscription quota & reset cards.",
 			"loading": "Loading…",
 			"section.connection": "Connection",
@@ -165,6 +188,17 @@ window.__ModuleLoader__.load({
 			"btn.applyCount": "Enable selected ({n})",
 			"btn.disableAll": "Disable all models",
 			"btn.discard": "Discard changes",
+			"btn.checking": "Checking…",
+			"btn.check": "Check model availability",
+			"check.ok": "Checked {n} model(s), all available · {ms} ms",
+			"check.blocked": " · also restricted by policy or region: {ids}",
+			"check.unavailable": "The gateway still lists these, but the provider no longer serves them: {ids} (checked {n} · {ms} ms)",
+			"check.unknown": "Could not verify these models (credential, network, or protocol problem): {ids} (checked {n} · {ms} ms)",
+			"check.restricted": "Checked {n} model(s); restricted by policy or region: {ids} ({ms} ms)",
+			"check.failed": "Check failed: {msg}",
+			"check.removed": "Removed and saved: {ids} ({n} now enabled)",
+			"check.dirty": "There are unapplied changes; click Enable selected or Discard first, then remove these models.",
+			"check.drop": "Remove these models and save",
 			"btn.refreshUsage": "Refresh usage",
 			"btn.clear": "Clear",
 			"btn.clearVisible": "Clear shown",
@@ -174,6 +208,13 @@ window.__ModuleLoader__.load({
 			"btn.copy": "Copy",
 			"btn.copied": "Copied",
 			"dirty": "Unsaved changes",
+			"conflict.title": "These models are listed twice",
+			"conflict.body": "Also configured on {provider} ({ns}), so shared OpenDesign models appear twice in the picker.",
+			"conflict.models": "({n} models)",
+			"conflict.remove": "Delete {provider}",
+			"conflict.removing": "Removing…",
+			"conflict.removed": "Removed route {provider}.",
+			"conflict.failed": "Removal failed: {msg}",
 			"status.saved": "Saved.",
 			"status.saveFailed": "Save failed: {msg}",
 			"status.testing": "Testing…",
@@ -183,6 +224,9 @@ window.__ModuleLoader__.load({
 			"status.applied": "Enabled {n} model(s).",
 			"status.applyNone": "Every model is disabled; none will appear in the picker.",
 			"status.applyFailed": "Apply failed: {msg}",
+			"models.loading": "Loading model configuration…",
+			"models.all": "No fixed list yet; every available model is served.",
+			"models.selected": "Only the selected models are served; clear the selection to disable all.",
 			"models.none": "No models yet — sign in to your OpenDesign account above, then press “Refresh list”.",
 			"models.noMatch": "No matching models.",
 			"models.count": "{picked} / {total} selected",
@@ -260,7 +304,9 @@ window.__ModuleLoader__.load({
 			apply: "/dsh-opendesign-plus/models-apply",
 			config: "/dsh-opendesign-plus/config",
 			test: "/dsh-opendesign-plus/test",
+			check: "/dsh-opendesign-plus/models-check",
 			usage: "/dsh-opendesign-plus/usage",
+			removeRoute: "/dsh-opendesign-plus/remove-route",
 			loginStart: "/dsh-opendesign-plus/login/start",
 			loginStatus: "/dsh-opendesign-plus/login/status",
 			loginCancel: "/dsh-opendesign-plus/login/cancel",
@@ -289,84 +335,115 @@ window.__ModuleLoader__.load({
 			tag.dataset.plugin = "dsh-opendesign-plus";
 			tag.dataset.pluginCss = CSS_ID;
 			tag.textContent = [
-				".odp-card{border:1px solid var(--dsw-alias-border-l2);border-radius:12px;list-style:none;background:var(--dsw-alias-bg-layer-3);padding:14px 16px;display:flex;flex-direction:column;gap:12px;color:var(--dsw-alias-label-primary);font-size:13px;line-height:1.5;box-sizing:border-box}",
-				".odp-head{display:flex;flex-direction:column;gap:3px;min-width:0}",
-				".odp-title{color:var(--dsw-alias-label-primary);font-size:15px;font-weight:600;line-height:1.4}",
+				// @dsh-card-css-start — generated from packages/plugin-kit/lib/client-theme.js by `pnpm sync:ui`; do not edit by hand
+				".odp-card{border:1px solid var(--dsw-alias-border-l2);border-radius:12px;list-style:none;background:var(--dsw-alias-bg-layer-3);padding:14px 16px;display:flex;flex-direction:column;gap:12px;color:var(--dsw-alias-label-primary);font-size:13px;line-height:1.5;box-sizing:border-box;min-width:0}",
+				".odp-head{display:flex;flex-direction:column;gap:4px;min-width:0}",
+				".odp-title-row{display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:0}",
+				".odp-title{color:var(--dsw-alias-label-primary);font-size:15px;font-weight:600;line-height:1.4;overflow-wrap:anywhere}",
 				".odp-desc{margin:0;color:var(--dsw-alias-label-tertiary);font-size:13px;line-height:1.5}",
+				".odp-badge{display:inline-flex;align-items:center;box-sizing:border-box;min-height:18px;padding:1px 6px;border-radius:6px;font-size:11px;font-weight:500;line-height:16px;background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary);white-space:nowrap}",
 				".odp-section{display:flex;flex-direction:column;gap:8px;padding-top:10px;border-top:1px solid var(--dsw-alias-border-l2);min-width:0}",
-				".odp-section h3{margin:0;font-size:12px;line-height:18px;font-weight:500;letter-spacing:0;color:var(--dsw-alias-label-secondary)}",
-				".odp-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;row-gap:8px}",
-				".odp-field{flex:1 1 220px;min-width:180px;display:flex;flex-direction:column;gap:4px;box-sizing:border-box}",
-				".odp-field label{font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}",
-				".odp input[type=text],.odp select,.odp input[type=search]{box-sizing:border-box;width:100%;height:32px;padding:0 10px;font:inherit;font-size:13px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);min-width:0}",
-				".odp input:disabled,.odp select:disabled{opacity:.5}",
-				".odp button{box-sizing:border-box;height:32px;font:inherit;cursor:pointer;border-radius:16px;padding:0 14px;font-size:13px;line-height:20px;border:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-primary);background:none}",
-				".odp button:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}",
-				".odp button:disabled{opacity:.5;cursor:default}",
-				".odp button.primary{background:var(--dsw-alias-button-primary-fill);color:var(--dsw-alias-label-primary-foreground);border:none}",
-				".odp button.primary:hover:not(:disabled){background:var(--dsw-alias-button-primary-hover)}",
-				".odp button.odp-link{height:auto;border:none;border-radius:4px;padding:0;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px}",
-				".odp button.odp-link:hover:not(:disabled){background:none;color:var(--dsw-alias-label-primary)}",
-				".odp button:focus-visible,.odsw-refresh:focus-visible,.odsw-resets-use:focus-visible,.odsw-resets-confirm-btn:focus-visible,.odsw-resets-cancel:focus-visible{outline:2px solid var(--dsw-alias-button-primary-fill);outline-offset:2px}",
-				".odp-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}",
-				".odp-toolbar-actions{display:inline-flex;align-items:center;gap:10px;margin-left:auto}",
-				".odp-seg{display:inline-flex;border:1px solid var(--dsw-alias-border-l2);border-radius:14px;overflow:hidden}",
-				".odp button.odp-seg-btn{box-sizing:border-box;height:26px;padding:0 10px;font-size:12px;line-height:24px;border:none;border-radius:0;background:none;color:var(--dsw-alias-label-secondary)}",
-				".odp button.odp-seg-btn+button.odp-seg-btn{border-left:1px solid var(--dsw-alias-border-l2)}",
-				".odp button.odp-seg-btn[aria-pressed=\"true\"]{background:var(--dsw-alias-button-primary-fill);color:var(--dsw-alias-label-primary-foreground)}",
-				".odp button.odp-chip{box-sizing:border-box;height:26px;padding:0 10px;font-size:12px;line-height:24px;border:1px solid var(--dsw-alias-border-l2);border-radius:14px;background:none;color:var(--dsw-alias-label-secondary)}",
-				".odp button.odp-chip[aria-pressed=\"true\"]{background:var(--dsw-alias-button-primary-fill);color:var(--dsw-alias-label-primary-foreground)}",
-				".odp-note{font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}",
-				".odp-err{font-size:12px;line-height:18px;color:var(--dsw-alias-state-error-primary)}",
-				".odp-ok{font-size:12px;line-height:18px;color:var(--dsw-alias-state-success-primary)}",
-				".odp-warn{font-size:12px;line-height:18px;color:var(--dsw-alias-state-warning-primary,#c98a00)}",
-				".odp-pending{display:flex;flex-direction:column;gap:8px;padding:10px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2)}",
+				".odp-section-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;min-width:0}",
+				".odp-section-title{margin:0;font-size:13px;line-height:18px;font-weight:600;letter-spacing:0;color:var(--dsw-alias-label-primary)}",
+				".odp-label{font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}",
+				".odp-hint{margin:0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary);overflow-wrap:anywhere}",
+				".odp-line{margin:0;padding:2px 0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}",
+				".odp-ok{color:var(--dsw-alias-state-success-primary)}",
+				".odp-err{color:var(--dsw-alias-state-error-primary)}",
+				".odp-warn{color:var(--dsw-alias-state-warning-primary,var(--dsw-alias-state-warn-primary,#c98a00))}",
+				".odp-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;row-gap:8px;min-width:0}",
+				".odp-col{display:flex;flex-direction:column;gap:8px;min-width:0}",
+				".odp-field-group{flex:1 1 220px;min-width:min(180px,100%);max-width:100%;display:flex;flex-direction:column;gap:4px;box-sizing:border-box}",
+				".odp-field{flex:1 1 180px;min-width:min(180px,100%);max-width:100%;box-sizing:border-box;height:32px;padding:0 10px;font:inherit;font-size:13px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}",
+				".odp-field-group>.odp-field{flex:0 0 auto;width:100%;min-width:0}",
+				".odp-field:disabled{opacity:.5}",
+				".odp-field:focus-visible,.odp-btn:focus-visible,.odp-link:focus-visible,.odp-chip:focus-visible,.odp-seg-btn:focus-visible,.odp-check input:focus-visible{outline:2px solid var(--dsw-alias-button-primary-fill);outline-offset:2px}",
+				".odp-btn{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;min-height:32px;font:inherit;cursor:pointer;border-radius:16px;padding:0 14px;font-size:13px;line-height:20px;text-align:center;border:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-primary);background:none;text-decoration:none}",
+				".odp-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}",
+				".odp-btn:disabled{opacity:.5;cursor:default}",
+				".odp-primary{background:var(--dsw-alias-button-primary-fill);color:var(--dsw-alias-label-primary-foreground);border-color:transparent}",
+				".odp-primary:hover:not(:disabled){background:var(--dsw-alias-button-primary-hover)}",
+				".odp-link{cursor:pointer;border:none;background:none;padding:0;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;line-height:18px;text-decoration:none}",
+				".odp-link:hover:not(:disabled){color:var(--dsw-alias-label-primary)}",
+				".odp-link:disabled{opacity:.4;cursor:default}",
+				".odp-check{display:inline-flex;align-items:center;gap:6px;font-size:13px;line-height:18px;color:var(--dsw-alias-label-primary);cursor:default}",
+				".odp-check:has(input:not(:disabled)){cursor:pointer}",
+				".odp-check input{flex:none;margin:0}",
+				".odp-options{display:flex;flex-direction:column;gap:8px}",
+				".odp-option{display:flex;gap:8px;align-items:flex-start;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;padding:8px 10px;cursor:default;background:var(--dsw-alias-bg-layer-2);box-sizing:border-box}",
+				".odp-option:has(input:not(:disabled)){cursor:pointer}",
+				".odp-option:hover:has(input:not(:disabled)){background:var(--dsw-alias-interactive-bg-hover)}",
+				".odp-option[data-selected=\"true\"]{border-color:var(--dsw-alias-button-primary-fill)}",
+				".odp-option input{margin-top:3px;flex:none}",
+				".odp-option-body{display:flex;flex-direction:column;gap:2px;min-width:0}",
+				".odp-option-title{font-size:13px;line-height:18px;color:var(--dsw-alias-label-primary);font-weight:500;display:flex;align-items:center;gap:6px;flex-wrap:wrap}",
+				".odp-option-desc{font-size:11px;line-height:15px;color:var(--dsw-alias-label-tertiary)}",
+				".odp-pending{display:flex;flex-direction:column;gap:8px;padding:10px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);min-width:0}",
 				".odp-code-box{display:flex;align-items:center;gap:8px;flex-wrap:wrap}",
-				".odp-code{font-family:var(--ds-font-family-code);font-size:14px;font-weight:600;letter-spacing:.08em;user-select:all;color:var(--dsw-alias-label-primary)}",
-				".odp-models{display:flex;flex-direction:column;gap:1px;margin:0;padding:4px;list-style:none;max-height:min(340px,42vh);overflow-y:auto;border:1px solid var(--dsw-alias-border-l2);border-radius:8px}",
-				".odp-model{display:grid;grid-template-columns:auto 1fr auto;align-items:flex-start;gap:8px;border-radius:6px;padding:5px 8px;cursor:pointer}",
-				".odp-model:hover{background:var(--dsw-alias-interactive-bg-hover)}",
-				".odp-model input{margin-top:2px}",
-				".odp-model-name{font-size:13px;line-height:17px;font-weight:500;color:var(--dsw-alias-label-primary);overflow-wrap:anywhere}",
-				".odp-model-id{font-size:11px;line-height:15px;color:var(--dsw-alias-label-tertiary);overflow-wrap:anywhere}",
-				".odp-tags{display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end}",
-				".odp-tag{display:inline-block;padding:0 5px;border-radius:4px;font-size:10px;line-height:15px;background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-tertiary)}",
+				".odp-code{font-family:var(--ds-font-family-code);font-size:14px;font-weight:600;letter-spacing:.08em;user-select:all;color:var(--dsw-alias-label-primary);overflow-wrap:anywhere}",
+				".odp-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}",
+				".odp-toolbar-actions{display:inline-flex;align-items:center;gap:10px;margin-left:auto}",
+				".odp-count{font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}",
+				".odp-seg{display:inline-flex;border:1px solid var(--dsw-alias-border-l2);border-radius:14px;overflow:hidden}",
+				".odp-seg-btn{box-sizing:border-box;height:26px;padding:0 10px;font:inherit;font-size:12px;line-height:24px;border:none;border-radius:0;background:none;color:var(--dsw-alias-label-secondary);cursor:pointer}",
+				".odp-seg-btn+.odp-seg-btn{border-left:1px solid var(--dsw-alias-border-l2)}",
+				".odp-seg-btn:hover{background:var(--dsw-alias-interactive-bg-hover)}",
+				".odp-seg-btn[aria-pressed=\"true\"]{background:var(--dsw-alias-button-primary-fill);color:var(--dsw-alias-label-primary-foreground)}",
+				".odp-seg-btn[aria-pressed=\"true\"]:hover{background:var(--dsw-alias-button-primary-hover);color:var(--dsw-alias-label-primary-foreground)}",
+				".odp-seg-btn:focus-visible{outline-offset:-2px}",
+				".odp-chip{box-sizing:border-box;min-height:26px;padding:0 10px;font:inherit;font-size:12px;line-height:24px;border:1px solid var(--dsw-alias-border-l2);border-radius:14px;background:none;color:var(--dsw-alias-label-secondary);cursor:pointer}",
+				".odp-chip:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}",
+				".odp-chip:disabled{opacity:.5;cursor:default}",
+				".odp-chip[aria-pressed=\"true\"]{background:var(--dsw-alias-button-primary-fill);color:var(--dsw-alias-label-primary-foreground)}",
+				".odp-chip[aria-pressed=\"true\"]:hover:not(:disabled){background:var(--dsw-alias-button-primary-hover);color:var(--dsw-alias-label-primary-foreground)}",
+				".odp-list{display:flex;flex-direction:column;gap:1px;margin:0;padding:4px;list-style:none;max-height:min(340px,42vh);overflow-y:auto;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;box-sizing:border-box}",
+				".odp-cand{border-radius:6px;display:flex;align-items:flex-start;gap:8px;padding:5px 8px;cursor:pointer;min-width:0}",
+				".odp-cand:hover{background:var(--dsw-alias-interactive-bg-hover)}",
+				".odp-cand input{flex:none;margin-top:2px}",
+				".odp-cand-body{flex:1;min-width:0}",
+				".odp-cand-name{font-size:13px;line-height:17px;color:var(--dsw-alias-label-primary);font-weight:500;overflow-wrap:anywhere}",
+				".odp-cand-desc{font-size:11px;line-height:15px;color:var(--dsw-alias-label-tertiary);overflow-wrap:anywhere}",
+				".odp-cand-key{font-family:var(--ds-font-family-code)}",
+				".odp-tag{display:inline-block;margin-left:6px;padding:0 5px;border-radius:4px;font-size:10px;line-height:15px;background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-tertiary);vertical-align:middle}",
+				".odp-usage{display:flex;flex-direction:column;gap:6px;padding:10px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);min-width:0}",
+				".odp-window{display:flex;flex-direction:column;gap:3px;margin:2px 0}",
+				".odp-window-head{display:flex;justify-content:space-between;gap:8px;font-size:11px;line-height:15px;color:var(--dsw-alias-label-secondary)}",
 				".odp-bar{height:5px;border-radius:3px;background:var(--dsw-alias-border-l2);overflow:hidden;min-width:120px}",
 				".odp-bar>span{display:block;height:100%;border-radius:3px;background:var(--dsw-alias-state-success-primary)}",
-				".odp-window{display:flex;flex-direction:column;gap:3px;margin:4px 0}",
-				".odp-window-head{display:flex;justify-content:space-between;gap:8px;font-size:11px;line-height:15px;color:var(--dsw-alias-label-secondary)}",
-				".odp-login{display:flex;flex-direction:column;gap:6px;margin-top:2px;padding-top:10px;border-top:1px solid var(--dsw-alias-border-l2)}",
-				".odp-login-title{font-size:12px;line-height:18px;font-weight:500;color:var(--dsw-alias-label-secondary)}",
-				".odsw-widget{box-sizing:border-box;width:100%;min-width:0;padding:6px 6px 4px;display:flex;flex-direction:column;gap:4px;border-top:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-primary);font-variant-numeric:tabular-nums}",
+				// @dsh-card-css-end
+				// ── sidebar usage widget styles ──
+				// @dsh-sidebar-css-start — generated from packages/plugin-kit/lib/client-theme.js by `pnpm sync:ui`; do not edit by hand
+				".odsw-widget{box-sizing:border-box;width:100%;min-width:0;padding:6px 6px 4px;display:flex;flex-direction:column;gap:4px;border-top:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-primary);font-size:11px;line-height:15px;font-variant-numeric:tabular-nums}",
 				".odsw-widget:hover{background:var(--dsw-alias-interactive-bg-hover)}",
-				".odsw-head{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;font-weight:600;line-height:18px;min-width:0}",
+				".odsw-head{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;font-size:12px;font-weight:600;line-height:18px}",
 				".odsw-title{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-primary);font-weight:600}",
-				".odsw-refresh{flex:none;cursor:pointer;border:none;background:none;padding:0;color:var(--dsw-alias-label-secondary);font-size:11px;line-height:18px}",
+				".odsw-refresh{flex:none;cursor:pointer;border:none;background:none;padding:0;color:var(--dsw-alias-label-secondary);font:inherit;font-size:11px;line-height:18px}",
 				".odsw-refresh:hover:not(:disabled){color:var(--dsw-alias-label-primary)}",
 				".odsw-refresh:disabled{opacity:.45;cursor:default}",
 				".odsw-row{display:flex;flex-direction:column;gap:3px;min-width:0}",
-				".odsw-row-label{display:flex;justify-content:space-between;gap:8px;font-size:11px;line-height:15px;color:var(--dsw-alias-label-secondary);min-width:0}",
-				".odsw-row-label span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+				".odsw-row-label{display:flex;align-items:baseline;justify-content:space-between;gap:8px;min-width:0;font-size:11px;line-height:15px;color:var(--dsw-alias-label-secondary)}",
+				".odsw-row-label>:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:400}",
 				".odsw-row-label b{flex:none;font-weight:500;color:var(--dsw-alias-label-primary)}",
 				".odsw-barline{display:flex;align-items:center;gap:6px;min-width:0}",
 				".odsw-track{flex:1 1 auto;min-width:0;box-sizing:border-box;height:5px;border-radius:3px;background:var(--dsw-alias-border-l2);overflow:hidden}",
 				".odsw-fill{display:block;height:100%;border-radius:3px;background:var(--dsw-alias-state-success-primary);transition:width .4s ease}",
-				".odsw-fill.warn{background:var(--dsw-alias-state-warning-primary,#c98a00)}",
+				".odsw-fill.warn{background:var(--dsw-alias-state-warning-primary,var(--dsw-alias-state-warn-primary,#c98a00))}",
 				".odsw-fill.crit{background:var(--dsw-alias-state-error-primary)}",
 				".odsw-when{flex:none;white-space:nowrap;color:var(--dsw-alias-label-secondary);font-size:10px;line-height:14px}",
 				".odsw-err{color:var(--dsw-alias-state-error-primary);font-size:11px;line-height:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
 				".odsw-note{color:var(--dsw-alias-label-tertiary);font-size:10px;line-height:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
-				".odsw-ok{color:var(--dsw-alias-state-success-primary);font-size:10px;line-height:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
 				".odsw-rail{box-sizing:border-box;width:36px;height:36px;display:flex;align-items:center;justify-content:center;border-radius:8px;font-size:10px;font-weight:700;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-interactive-bg-hover);font-variant-numeric:tabular-nums;cursor:default}",
-				".odsw-rail.warn{color:var(--dsw-alias-state-warning-primary,#c98a00)}",
+				".odsw-rail.warn{color:var(--dsw-alias-state-warning-primary,var(--dsw-alias-state-warn-primary,#c98a00))}",
 				".odsw-rail.crit{color:var(--dsw-alias-state-error-primary)}",
-				".odsw-resets{display:flex;flex-direction:column;gap:3px;margin-top:2px;padding-top:5px;border-top:1px solid var(--dsw-alias-border-l2);min-width:0}",
-				".odsw-resets-line{display:flex;justify-content:space-between;gap:8px;font-size:11px;line-height:15px;min-width:0}",
-				".odsw-resets-label{color:var(--dsw-alias-label-secondary);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+				".odsw-refresh:focus-visible{outline:2px solid var(--dsw-alias-button-primary-fill);outline-offset:2px}",
+				".odsw-ok{color:var(--dsw-alias-state-success-primary);font-size:10px;line-height:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+				".odsw-resets{display:flex;flex-direction:column;gap:4px;margin-top:2px;padding-top:6px;border-top:1px solid var(--dsw-alias-border-l2);min-width:0}",
+				".odsw-resets-line{display:flex;align-items:baseline;justify-content:space-between;gap:8px;font-size:11px;line-height:15px;min-width:0}",
+				".odsw-resets-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-secondary)}",
 				".odsw-resets-count{flex:none;font-weight:500;color:var(--dsw-alias-label-primary)}",
 				".odsw-resets-meta{display:flex;align-items:center;gap:6px;min-width:0}",
 				".odsw-resets-expiry{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-secondary);font-size:10px;line-height:14px}",
-				".odsw-resets-use{flex:none;cursor:pointer;border:none;background:none;padding:0;color:var(--dsw-alias-label-secondary);font-size:11px;line-height:18px}",
+				".odsw-resets-use{flex:none;cursor:pointer;border:none;background:none;padding:0;color:var(--dsw-alias-label-secondary);font:inherit;font-size:11px;line-height:18px}",
 				".odsw-resets-use:hover:not(:disabled){color:var(--dsw-alias-label-primary)}",
 				".odsw-resets-use:disabled{opacity:.45;cursor:default}",
 				".odsw-resets-confirm-btn{flex:none;box-sizing:border-box;height:24px;cursor:pointer;border:1px solid var(--dsw-alias-border-l2);border-radius:12px;background:none;padding:0 10px;color:var(--dsw-alias-label-primary);font:inherit;font-size:11px;line-height:20px}",
@@ -375,7 +452,9 @@ window.__ModuleLoader__.load({
 				".odsw-resets-cancel{cursor:pointer;border:none;background:none;padding:0;color:var(--dsw-alias-label-secondary);font:inherit;font-size:11px;line-height:18px}",
 				".odsw-resets-cancel:hover:not(:disabled){color:var(--dsw-alias-label-primary)}",
 				".odsw-resets-confirm{display:flex;flex-direction:column;gap:4px;color:var(--dsw-alias-label-secondary);font-size:10px;line-height:14px}",
-				".odsw-resets-buttons{display:flex;align-items:center;gap:8px}"
+				".odsw-resets-buttons{display:flex;align-items:center;gap:8px}",
+				".odsw-resets-use:focus-visible,.odsw-resets-confirm-btn:focus-visible,.odsw-resets-cancel:focus-visible{outline:2px solid var(--dsw-alias-button-primary-fill);outline-offset:2px}",
+				// @dsh-sidebar-css-end
 			].join("\n");
 			document.head.appendChild(tag);
 		}
@@ -463,6 +542,17 @@ window.__ModuleLoader__.load({
 			const [copiedCode, setCopiedCode] = react.useState(false);
 			const [nowMs, setNowMs] = react.useState(() => Date.now());
 			const copyTimerRef = react.useRef(null);
+			const [checking, setChecking] = react.useState(false);
+			const [checkLine, setCheckLine] = react.useState(null);
+			const [unavailable, setUnavailable] = react.useState([]);
+			const [conflicts, setConflicts] = react.useState([]);
+			const [removing, setRemoving] = react.useState(null);
+			const [conflictLine, setConflictLine] = react.useState(null);
+			const [settingUsage, setSettingUsage] = react.useState(false);
+			const [usageBusy, setUsageBusy] = react.useState(false);
+			const usageSeqRef = react.useRef(0);
+			const checkSeqRef = react.useRef(0);
+			const [, setUsageClock] = react.useState(0);
 
 			react.useEffect(() => () => {
 				if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
@@ -481,11 +571,35 @@ window.__ModuleLoader__.load({
 			const applyInfo = (value, resetPicks) => {
 				if (value === null || typeof value !== "object") return;
 				setInfo(value);
+				setConflicts(Array.isArray(value.conflicts) ? value.conflicts : []);
 				const servedIds = Array.isArray(value.served) ? value.served.map((row) => row.id) : [];
 				const nextBase = new Set(servedIds);
 				setBaseline(nextBase);
 				if (resetPicks || picked === null) {
 					setPicked(new Set(servedIds));
+				}
+			};
+
+			const removeConflict = async (entry) => {
+				const key = entry.settingsNs + "/" + entry.settingsPath.join(".");
+				setRemoving(key);
+				setConflictLine(null);
+				try {
+					const { res, json } = await requestJson(API.removeRoute, {
+						method: "POST",
+						headers: { "content-type": "application/json" },
+						body: JSON.stringify({ settingsNs: entry.settingsNs, settingsPath: entry.settingsPath })
+					});
+					if (res.status === 0 || !json || json.ok !== true) {
+						setConflictLine({ ok: false, text: interpolate(t("conflict.failed"), { msg: errorTextOf(res, json) }) });
+						return;
+					}
+					setConflicts(Array.isArray(json.remaining) ? json.remaining : []);
+					setConflictLine({ ok: true, text: interpolate(t("conflict.removed"), { provider: entry.provider }) });
+				} catch (error) {
+					setConflictLine({ ok: false, text: interpolate(t("conflict.failed"), { msg: String((error && error.message) || error) }) });
+				} finally {
+					setRemoving(null);
 				}
 			};
 
@@ -543,21 +657,41 @@ window.__ModuleLoader__.load({
 			};
 
 			const applyShowUsage = async (value) => {
+				if (settingUsage) return;
+				setSettingUsage(true);
 				setShowUsage(value);
 				setUsageLine(null);
 				if (value === false) announceUsageEnabled(false);
-				const { res, json } = await requestJson(API.config, {
-					method: "POST",
-					headers: { "content-type": "application/json" },
-					body: JSON.stringify({ showUsage: value })
-				});
-				if (res.status === 0 || !json || json.ok !== true) {
+				try {
+					const { res, json } = await requestJson(API.config, {
+						method: "POST",
+						headers: { "content-type": "application/json" },
+						body: JSON.stringify({ showUsage: value })
+					});
+					if (res.status === 0 || !json || json.ok !== true) {
+						setShowUsage(!value);
+						announceUsageEnabled(!value);
+						setUsageLine({ kind: "err", text: interpolate(t("usage.saveFailed"), { msg: errorTextOf(res, json) }) });
+						return;
+					}
+					if (value === true) {
+						announceUsageEnabled(true);
+						// The host now hard-disables usage while the switch is off, so
+						// turning it back on needs a fresh read for the inline panel.
+						setUsage(null);
+						void refreshUsage();
+					} else {
+						usageSeqRef.current += 1;
+						setUsageBusy(false);
+						setUsage({ disabled: true });
+					}
+				} catch (error) {
 					setShowUsage(!value);
 					announceUsageEnabled(!value);
-					setUsageLine({ kind: "err", text: interpolate(t("usage.saveFailed"), { msg: errorTextOf(res, json) }) });
-					return;
+					setUsageLine({ kind: "err", text: interpolate(t("usage.saveFailed"), { msg: String((error && error.message) || error) }) });
+				} finally {
+					setSettingUsage(false);
 				}
-				if (value === true) announceUsageEnabled(true);
 			};
 
 			// ── OpenDesign account sign-in (device authorization) ──
@@ -645,7 +779,10 @@ window.__ModuleLoader__.load({
 				}
 				setLoginState(json);
 				setLoginLine({ kind: "ok", text: t("login.loggedOut") });
-				await loadAll({ resetPicks: false });
+				await loadAll({ resetPicks: false, withUsage: false });
+				usageSeqRef.current += 1;
+				setUsageBusy(false);
+				setUsage(null);
 				announceUsageRefresh();
 			};
 
@@ -699,6 +836,10 @@ window.__ModuleLoader__.load({
 
 			// Non-destructive refresh: re-fetch live candidates without overwriting saved model selection.
 			const readModels = async () => {
+				checkSeqRef.current += 1;
+				setChecking(false);
+				setUnavailable([]);
+				setCheckLine(null);
 				setBusy("fetch");
 				setError(null);
 				setNote(null);
@@ -711,36 +852,148 @@ window.__ModuleLoader__.load({
 				applyInfo(json, picked === null);
 			};
 
-			const applyPicked = async () => {
-				if (picked === null) return;
+			const commitIds = async (ids, { quiet = false } = {}) => {
 				setBusy("apply");
 				setError(null);
 				const { res, json } = await requestJson(API.apply, {
 					method: "POST",
 					headers: { "content-type": "application/json" },
-					body: JSON.stringify({ ids: [...picked] })
+					body: JSON.stringify({ ids: [...ids] })
 				});
 				setBusy("");
 				if (res.status === 0 || !json || json.ok !== true) {
 					setNote({ kind: "err", text: interpolate(t("status.applyFailed"), { msg: errorTextOf(res, json) }) });
-					return;
+					return null;
 				}
-				const applied = new Set(Array.isArray(json.models) ? json.models : [...picked]);
+				const applied = new Set(Array.isArray(json.models) ? json.models : [...ids]);
 				setPicked(applied);
 				setBaseline(applied);
-				setNote({
+				checkSeqRef.current += 1;
+				setChecking(false);
+				setUnavailable([]);
+				setCheckLine(null);
+				setNote(quiet ? null : {
 					kind: "ok",
 					text: json.total === 0 ? t("status.applyNone") : interpolate(t("status.applied"), { n: json.total })
 				});
 				await loadAll({ withUsage: false, resetPicks: false });
+				return applied;
 			};
 
-			const refreshUsage = async () => {
-				setBusy("usage");
-				const { json } = await requestJson(API.usage + "?force=1");
-				setBusy("");
-				if (json) setUsage(json);
+			const applyPicked = () => {
+				if (picked === null) return undefined;
+				return commitIds([...picked]);
 			};
+
+			const checkAvailability = async () => {
+				const seq = ++checkSeqRef.current;
+				setChecking(true);
+				setCheckLine(null);
+				setUnavailable([]);
+				try {
+					const { res, json } = await requestJson(API.check, {
+						method: "POST",
+						headers: { "content-type": "application/json" },
+						body: "{}"
+					});
+					if (seq !== checkSeqRef.current) return;
+					if (res.status === 0 || !json || json.ok !== true) {
+						setCheckLine({ ok: false, text: interpolate(t("check.failed"), { msg: String((json && json.error) || "HTTP " + res.status) }) });
+						return;
+					}
+					const gone = Array.isArray(json.unavailable) ? json.unavailable : [];
+					const blocked = Array.isArray(json.blocked) ? json.blocked : [];
+					const unknown = Array.isArray(json.unknown) ? json.unknown : [];
+					setUnavailable(gone);
+					const parts = [];
+					if (gone.length > 0) parts.push(interpolate(t("check.unavailable"), { ids: gone.join(", "), n: json.checked, ms: json.ms }));
+					if (unknown.length > 0) parts.push(interpolate(t("check.unknown"), { ids: unknown.join(", "), n: json.checked, ms: json.ms }));
+					const verified = gone.length === 0 && unknown.length === 0;
+					if (parts.length === 0) {
+						parts.push(blocked.length > 0
+							? interpolate(t("check.restricted"), { ids: blocked.join(", "), n: json.checked, ms: json.ms })
+							: interpolate(t("check.ok"), { n: json.checked, ms: json.ms }));
+					}
+					setCheckLine({
+						ok: verified && blocked.length === 0,
+						warn: verified && blocked.length > 0,
+						text: parts.join(" ") + (blocked.length > 0 && !verified ? interpolate(t("check.blocked"), { ids: blocked.join(", ") }) : "")
+					});
+				} catch (error) {
+					if (seq !== checkSeqRef.current) return;
+					setCheckLine({ ok: false, text: interpolate(t("check.failed"), { msg: String((error && error.message) || error) }) });
+				} finally {
+					if (seq === checkSeqRef.current) setChecking(false);
+				}
+			};
+
+			const dropUnavailable = async () => {
+				const gone = [...unavailable];
+				if (gone.length === 0) return;
+				if (dirty) {
+					setCheckLine({ ok: false, text: t("check.dirty") });
+					return;
+				}
+				if (info === null || !Array.isArray(info.served)) return;
+				const remaining = info.served.map((row) => row.id).filter((id) => !gone.includes(id));
+				const applied = await commitIds(remaining, { quiet: true });
+				if (applied === null) return;
+				setUnavailable([]);
+				setCheckLine({ ok: true, text: interpolate(t("check.removed"), { ids: gone.join(", "), n: applied.size }) });
+			};
+
+			const refreshUsage = async (force = false) => {
+				const seq = ++usageSeqRef.current;
+				setUsageBusy(true);
+				try {
+					const { res, json } = await requestJson(API.usage + (force ? "?force=1" : ""));
+					if (seq !== usageSeqRef.current) return;
+					if (json !== null && json.disabled === true) {
+						setUsage({ disabled: true });
+						return;
+					}
+					if (!res.ok || json === null || json.ok !== true) {
+						setUsage({ error: String((json && json.error) || "HTTP " + res.status) });
+						return;
+					}
+					setUsage(json);
+				} catch (error) {
+					if (seq !== usageSeqRef.current) return;
+					setUsage({ error: String((error && error.message) || error) });
+				} finally {
+					if (seq === usageSeqRef.current) setUsageBusy(false);
+				}
+			};
+
+			react.useEffect(() => {
+				if (!showUsage) return undefined;
+				let alive = true;
+				const isVisible = () => typeof document === "undefined" || document.visibilityState !== "hidden";
+				const refresh = () => {
+					if (!alive || !isVisible()) return;
+					setUsageClock((value) => value + 1);
+					void refreshUsage(false);
+				};
+				const timerHost = typeof window !== "undefined" && typeof window.setInterval === "function" ? window : globalThis;
+				const timer = timerHost.setInterval(refresh, 60000);
+				if (timer !== null && typeof timer === "object" && typeof timer.unref === "function") timer.unref();
+				const onVisible = () => {
+					if (!alive) return;
+					setUsageClock((value) => value + 1);
+					if (isVisible()) void refreshUsage(false);
+				};
+				if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+					document.addEventListener("visibilitychange", onVisible);
+				}
+				return () => {
+					alive = false;
+					timerHost.clearInterval(timer);
+					if (typeof document !== "undefined" && typeof document.removeEventListener === "function") {
+						document.removeEventListener("visibilitychange", onVisible);
+					}
+				};
+				// eslint-disable-next-line react-hooks/exhaustive-deps
+			}, [showUsage]);
 
 			const toggle = (id) => {
 				setPicked((previous) => {
@@ -812,16 +1065,21 @@ window.__ModuleLoader__.load({
 
 			const usageBlock = () => {
 				if (!showUsage || usage === null) return null;
+				if (typeof usage.error === "string" && usage.error.length > 0) {
+					return h("div", { className: "odp-usage" }, [
+						h("div", { key: "usage-err", className: "odp-line odp-err", "aria-live": "polite", role: "alert" }, interpolate(t("usage.quotaFailed"), { msg: usage.error }))
+					]);
+				}
 				const quota = usage.quota ?? null;
 				if (quota === null) return null;
 				if (quota.ok !== true) {
 					return h("div", { className: "odp-usage" }, [
-						h("div", { key: "quota-err", className: "odp-err", "aria-live": "polite" }, interpolate(t("usage.quotaFailed"), { msg: quota.error ?? "unknown error" }))
+						h("div", { key: "quota-err", className: "odp-line odp-err", "aria-live": "polite", role: "alert" }, interpolate(t("usage.quotaFailed"), { msg: quota.error ?? "unknown error" }))
 					]);
 				}
 				return h("div", { className: "odp-usage" }, [
 					quota.plan !== null && quota.plan !== undefined
-						? h("div", { key: "plan", className: "odp-note" }, quota.plan.daysLeft === null
+						? h("div", { key: "plan", className: "odp-hint" }, quota.plan.daysLeft === null
 							? interpolate(t("usage.plan"), { name: quota.plan.name })
 							: interpolate(t("usage.planDays"), { name: quota.plan.name, days: quota.plan.daysLeft }))
 						: null,
@@ -831,12 +1089,12 @@ window.__ModuleLoader__.load({
 							h("span", { key: "pct" }, Math.round(window.percent) + "%")
 						]),
 						h("div", { key: "bar", className: "odp-bar", role: "progressbar", "aria-label": window.label, "aria-valuenow": Math.round(window.percent), "aria-valuemin": 0, "aria-valuemax": 100 }, h("span", { style: { width: Math.max(0, Math.min(100, window.percent)) + "%" } })),
-						h("div", { key: "detail", className: "odp-note" }, [
+						h("div", { key: "detail", className: "odp-hint" }, [
 							interpolate(t("usage.remaining"), { pct: Math.round(window.percent), remaining: fmtNumber(window.remaining), limit: fmtNumber(window.limit) }),
 							window.resetAt !== null && window.resetAt !== undefined ? " · " + interpolate(t("usage.resetAt"), { date: fmtDate(window.resetAt) }) : ""
 						].join(""))
 					])),
-					h("div", { key: "asof", className: "odp-note" }, interpolate(t("usage.asOf"), { date: fmtDate(quota.asOf) }))
+					h("div", { key: "asof", className: "odp-hint" }, interpolate(t("usage.asOf"), { date: fmtDate(quota.asOf) }))
 				]);
 			};
 
@@ -845,76 +1103,54 @@ window.__ModuleLoader__.load({
 				|| "";
 			const signedIn = (loginState !== null && loginState.state === "approved") || (config !== null && config.accountConfigured === true);
 			const loginEmailText = accountEmail.length > 0 ? interpolate(t("login.email"), { email: accountEmail }) : "";
+			const enabledCount = info !== null && Array.isArray(info.served) ? info.served.length : null;
+			const hasConfiguredModels = info !== null && Array.isArray(info.configured) && info.configured.length > 0;
+			const servesSelection = info !== null && (info.modelSource === "selected" || hasConfiguredModels);
 
 			if (props && props.view === "summary") return t("desc");
 
-			return h("li", { className: "odp odp-card" }, [
+			return h("li", { className: "odp-card" }, [
 				h("div", { key: "head", className: "odp-head" }, [
-					h("div", { key: "title", className: "odp-title" }, t("title")),
-					h("div", { key: "desc", className: "odp-desc" }, t("desc")),
-					config !== null
-						? h("div", { key: "key", className: "odp-note" }, keyConfigured ? t("key.configured") : t("key.missing"))
-						: h("div", { key: "key", className: "odp-note" }, t("loading"))
-				]),
-				error === null ? null : h("div", { key: "error", className: "odp-err", "aria-live": "polite" }, interpolate(t("status.fetchFailed"), { msg: error })),
-				note === null ? null : h("div", { key: "note", className: note.kind === "ok" ? "odp-ok" : "odp-err", "aria-live": "polite" }, note.text),
-
-				// ── connection ──
-				h("div", { key: "connection", className: "odp-section" }, [
-					h("h3", { key: "h" }, t("section.connection")),
-					h("div", { key: "row", className: "odp-row" }, [
-						h("div", { key: "base", className: "odp-field" }, [
-							h("label", { key: "l", htmlFor: "odp-base" }, t("field.baseUrl")),
-							h("input", {
-								key: "i",
-								id: "odp-base",
-								type: "text",
-								value: baseURL,
-								placeholder: "https://amr-link.open-design.ai/v1",
-								onChange: (event) => setBaseURL(event.target.value)
-							})
-						]),
-						h("div", { key: "api", className: "odp-field" }, [
-							h("label", { key: "l", htmlFor: "odp-api" }, t("field.defaultApi")),
-							h("select", { key: "s", id: "odp-api", value: defaultApi, onChange: (event) => setDefaultApi(event.target.value) }, [
-								h("option", { key: "chat", value: "openai-completions" }, t("api.chat")),
-								h("option", { key: "responses", value: "openai-responses" }, t("api.responses")),
-								h("option", { key: "messages", value: "anthropic-messages" }, t("api.messages"))
-							])
-						])
+					h("div", { key: "title-row", className: "odp-title-row" }, [
+						h("div", { key: "title", className: "odp-title" }, t("title")),
+						h("span", { key: "badge", className: "odp-badge" }, enabledCount === null ? t("loading") : interpolate(t("title.count"), { n: enabledCount }))
 					]),
-					h("div", { key: "hint", className: "odp-note" }, protocolHint(t, defaultApi)),
-					h("div", { key: "actions", className: "odp-row" }, [
-						h("button", { key: "save", type: "button", className: "primary", disabled: busy !== "" || baseURL.trim().length === 0, onClick: save }, busy === "save" ? t("btn.saving") : t("btn.save")),
-						h("button", { key: "test", type: "button", disabled: busy !== "" || baseURL.trim().length === 0, onClick: test }, busy === "test" ? t("status.testing") : t("btn.test")),
-						h("button", { key: "fetch", type: "button", disabled: busy !== "", onClick: readModels }, busy === "fetch" ? t("btn.fetching") : t("btn.refreshModels"))
-					])
+					h("div", { key: "desc", className: "odp-desc" }, t("desc"))
 				]),
-				h("div", { key: "login", className: "odp-login" }, [
-					h("div", { key: "title", className: "odp-login-title" }, t("login.title")),
-					h("div", { key: "desc", className: "odp-note" }, t("login.desc")),
+				error === null ? null : h("div", { key: "error", className: "odp-line odp-err", "aria-live": "polite", role: "alert" }, interpolate(t("status.fetchFailed"), { msg: error })),
+				note === null ? null : h("div", { key: "note", className: note.kind === "ok" ? "odp-line odp-ok" : "odp-line odp-err", "aria-live": "polite", role: note.kind === "ok" ? "status" : "alert" }, note.text),
+
+				// ── OpenDesign account sign-in ──
+				h("div", { key: "account", className: "odp-section" }, [
+					h("div", { key: "title", className: "odp-section-head" }, [
+						h("h3", { key: "text", className: "odp-section-title" }, t("login.title")),
+						h("span", { key: "status", className: "odp-badge" }, config === null ? t("loading") : keyConfigured ? t("key.configured") : t("key.missing"))
+					]),
+					h("div", { key: "desc", className: "odp-hint" }, t("login.desc")),
 					loginState !== null && loginState.state === "pending"
 						? h("div", { key: "pending", className: "odp-pending" }, [
-							h("div", { key: "text" }, t("login.pending")),
+							h("div", { key: "text", className: "odp-line" }, t("login.pending")),
 							h("div", { key: "codebox", className: "odp-code-box" }, [
-								h("span", { key: "lbl", className: "odp-note" }, t("login.code")),
+								h("span", { key: "lbl", className: "odp-label" }, t("login.code")),
 								h("code", { key: "code", className: "odp-code" }, loginState.userCode || "—"),
 								loginState.userCode ? h("button", {
 									key: "copy",
 									type: "button",
+									className: "odp-btn",
 									onClick: () => copyDeviceCode(loginState.userCode)
 								}, copiedCode ? t("btn.copied") : t("btn.copy")) : null,
 								typeof loginState.expiresAt === "number" && loginState.expiresAt > nowMs
-									? h("span", { key: "exp", className: "odp-note" }, interpolate(t("login.expiresIn"), { time: fmtDuration(loginState.expiresAt - nowMs, t) }))
+									? h("span", { key: "exp", className: "odp-hint" }, interpolate(t("login.expiresIn"), { time: fmtDuration(loginState.expiresAt - nowMs, t) }))
 									: null
 							]),
-							loginState.url ? h("div", { key: "link" }, h("a", { href: loginState.url, target: "_blank", rel: "noopener noreferrer", style: { wordBreak: "break-all" } }, loginState.url)) : null,
-							popupBlocked ? h("div", { key: "popup", className: "odp-note" }, t("login.popupBlocked")) : null,
-							h("div", { key: "wait", className: "odp-note" }, t("login.waiting")),
+							loginState.url ? h("div", { key: "link", className: "odp-line", style: { wordBreak: "break-all" } }, h("a", { href: loginState.url, target: "_blank", rel: "noopener noreferrer" }, loginState.url)) : null,
+							popupBlocked ? h("div", { key: "popup", className: "odp-hint" }, t("login.popupBlocked")) : null,
+							h("div", { key: "wait", className: "odp-hint" }, t("login.waiting")),
 							h("div", { key: "buttons", className: "odp-row" }, [
 								loginState.url ? h("button", {
 									key: "open",
 									type: "button",
+									className: "odp-btn",
 									onClick: () => {
 										try {
 											const opened = window.open(loginState.url, "_blank", "noopener,noreferrer");
@@ -924,45 +1160,180 @@ window.__ModuleLoader__.load({
 										}
 									}
 								}, t("login.open")) : null,
-								h("button", { key: "cancel", type: "button", disabled: busy !== "", onClick: cancelLogin }, t("login.cancel"))
+								h("button", { key: "cancel", type: "button", className: "odp-btn", disabled: busy !== "", onClick: cancelLogin }, t("login.cancel"))
 							])
 						])
 						: null,
 					loginState !== null && loginState.state === "error"
-						? h("div", { key: "error", className: "odp-err", "aria-live": "polite" }, interpolate(t("login.failed"), { msg: String(loginState.error || "unknown error") }))
+						? h("div", { key: "error", className: "odp-line odp-err", "aria-live": "polite", role: "alert" }, interpolate(t("login.failed"), { msg: String(loginState.error || "unknown error") }))
 						: null,
 					loginState !== null && (loginState.state === "expired" || loginState.state === "denied")
-						? h("div", { key: "expired", className: "odp-err", "aria-live": "polite" }, interpolate(t(loginState.state === "denied" ? "login.denied" : "login.expired"), { msg: String(loginState.error || loginState.state) }))
+						? h("div", { key: "expired", className: "odp-line odp-err", "aria-live": "polite", role: "alert" }, interpolate(t(loginState.state === "denied" ? "login.denied" : "login.expired"), { msg: String(loginState.error || loginState.state) }))
 						: null,
 					loginLine !== null
-						? h("div", { key: "lline", className: loginLine.kind === "ok" ? "odp-ok" : "odp-err", "aria-live": "polite" }, loginLine.text)
+						? h("div", { key: "lline", className: loginLine.kind === "ok" ? "odp-line odp-ok" : "odp-line odp-err", "aria-live": "polite", role: loginLine.kind === "ok" ? "status" : "alert" }, loginLine.text)
 						: null,
 					loginState === null || loginState.state !== "pending"
 						? h("div", { key: "buttons2", className: "odp-row" }, [
-							h("button", { key: "start", type: "button", className: signedIn ? "" : "primary", disabled: busy !== "", onClick: startLogin }, busy === "login" ? t("login.waiting") : signedIn ? t("login.restart") : t("login.start")),
-							signedIn ? h("span", { key: "who", className: "odp-ok", style: { alignSelf: "center" } }, interpolate(t("login.configured"), { email: loginEmailText })) : null,
-							signedIn ? h("button", { key: "logout", type: "button", disabled: busy !== "", onClick: logoutAccount }, busy === "logout" ? t("login.loggingOut") : t("login.logout")) : null
+							h("button", { key: "start", type: "button", className: signedIn ? "odp-btn" : "odp-btn odp-primary", disabled: busy !== "", onClick: startLogin }, busy === "login" ? t("login.waiting") : signedIn ? t("login.restart") : t("login.start")),
+							signedIn ? h("span", { key: "who", className: "odp-line odp-ok" }, interpolate(t("login.configured"), { email: loginEmailText })) : null,
+							signedIn ? h("button", { key: "logout", type: "button", className: "odp-btn", disabled: busy !== "", onClick: logoutAccount }, busy === "logout" ? t("login.loggingOut") : t("login.logout")) : null
 						])
 						: null
 				]),
 
+				// ── connection ──
+				h("div", { key: "connection", className: "odp-section" }, [
+					h("div", { key: "title", className: "odp-section-head" }, [
+						h("h3", { key: "text", className: "odp-section-title" }, t("section.connection"))
+					]),
+					h("div", { key: "row", className: "odp-row" }, [
+						h("label", { key: "base", className: "odp-field-group", htmlFor: "odp-base" }, [
+							h("span", { key: "l", className: "odp-label" }, t("field.baseUrl")),
+							h("input", {
+								key: "i",
+								id: "odp-base",
+								className: "odp-field",
+								type: "text",
+								value: baseURL,
+								placeholder: "https://amr-link.open-design.ai/v1",
+								onChange: (event) => setBaseURL(event.target.value)
+							})
+						]),
+						h("label", { key: "api", className: "odp-field-group", htmlFor: "odp-api" }, [
+							h("span", { key: "l", className: "odp-label" }, t("field.defaultApi")),
+							h("select", { key: "s", id: "odp-api", className: "odp-field", value: defaultApi, onChange: (event) => setDefaultApi(event.target.value) }, [
+								h("option", { key: "chat", value: "openai-completions" }, t("api.chat")),
+								h("option", { key: "responses", value: "openai-responses" }, t("api.responses")),
+								h("option", { key: "messages", value: "anthropic-messages" }, t("api.messages"))
+							])
+						])
+					]),
+					h("div", { key: "hint", className: "odp-hint" }, protocolHint(t, defaultApi)),
+					h("div", { key: "actions", className: "odp-row" }, [
+						h("button", { key: "save", type: "button", className: "odp-btn odp-primary", disabled: busy !== "" || baseURL.trim().length === 0, onClick: save }, busy === "save" ? t("btn.saving") : t("btn.save")),
+						h("button", { key: "test", type: "button", className: "odp-btn", disabled: busy !== "" || baseURL.trim().length === 0, onClick: test }, busy === "test" ? t("status.testing") : t("btn.test"))
+					])
+				]),
+
+				// ── sidebar usage ──
+				h("div", { key: "usage", className: "odp-section" }, [
+					h("div", { key: "title", className: "odp-section-head" }, [
+						h("h3", { key: "text", className: "odp-section-title" }, t("section.usage"))
+					]),
+					h("label", { key: "show", className: "odp-check" }, [
+						h("input", { key: "c", type: "checkbox", checked: showUsage, disabled: settingUsage, "aria-label": t("usage.show"), onChange: (event) => applyShowUsage(event.target.checked) }),
+						h("span", { key: "s" }, t("usage.show"))
+					]),
+					!signedIn ? h("div", { key: "who", className: "odp-hint" }, t("usage.accountSignInFirst")) : null,
+					h("div", { key: "uhint", className: "odp-hint" }, t("usage.hint")),
+					usageLine !== null ? h("div", { key: "uline", className: usageLine.kind === "ok" ? "odp-line odp-ok" : "odp-line odp-err", "aria-live": "polite", role: usageLine.kind === "ok" ? "status" : "alert" }, usageLine.text) : null,
+					h("div", { key: "usage-actions", className: "odp-row" }, [
+						h("button", {
+							key: "refresh",
+							type: "button",
+							className: "odp-btn",
+							disabled: usageBusy || settingUsage || !showUsage,
+							onClick: () => {
+								announceUsageRefresh();
+								void refreshUsage(true);
+							}
+						}, t("btn.refreshUsage"))
+					]),
+					usageBlock()
+				]),
+
+				// ── duplicate routes ──
+				conflicts.length > 0 || conflictLine !== null
+					? h("div", { key: "conflicts", className: "odp-section" }, [
+						conflicts.length > 0
+							? h("div", { key: "warn", className: "odp-line odp-warn" }, t("conflict.title"))
+							: null,
+						...conflicts.map((entry) => {
+							const key = entry.settingsNs + "/" + entry.settingsPath.join(".");
+							return h("div", { key, className: "odp-row" }, [
+								h("div", { key: "body", className: "odp-label" }, [
+									interpolate(t("conflict.body"), { provider: entry.provider, ns: entry.settingsNs }),
+									entry.modelCount === null
+										? null
+										: h("div", { key: "models", className: "odp-cand-desc" }, interpolate(t("conflict.models"), { n: entry.modelCount }))
+								]),
+								entry.removable
+									? h("button", {
+										key: "remove",
+										type: "button",
+										className: "odp-btn",
+										disabled: removing !== null,
+										onClick: () => removeConflict(entry)
+									}, removing === key ? t("conflict.removing") : interpolate(t("conflict.remove"), { provider: entry.provider }))
+									: null
+							]);
+						}),
+						conflictLine !== null
+							? h("div", {
+								key: "line",
+								className: conflictLine.ok ? "odp-line odp-ok" : "odp-line odp-err",
+								"aria-live": "polite",
+								role: conflictLine.ok ? "status" : "alert"
+							}, conflictLine.text)
+							: null
+					])
+					: null,
+
 				// ── models ──
 				h("div", { key: "models", className: "odp-section" }, [
-					h("h3", { key: "h" }, t("section.models")),
-					h("div", { key: "count", className: "odp-note" }, filtered.length === candidates.length
-						? interpolate(t("models.count"), { picked: picked === null ? "—" : currentPicked.size, total: candidates.length })
-						: interpolate(t("models.countVisible"), { picked: picked === null ? "—" : currentPicked.size, total: candidates.length, visible: filtered.length })),
+					h("div", { key: "title", className: "odp-section-head" }, [
+						h("h3", { key: "text", className: "odp-section-title" }, t("section.models"))
+					]),
+					h("div", { key: "mode", className: "odp-label" }, info === null
+						? t("models.loading")
+						: servesSelection ? t("models.selected") : t("models.all")),
+					h("div", { key: "actions", className: "odp-row" }, [
+						h("button", { key: "fetch", type: "button", className: "odp-btn", disabled: busy !== "" || checking, onClick: readModels }, busy === "fetch" ? t("btn.fetching") : t("btn.refreshModels")),
+						h("button", {
+							key: "check",
+							type: "button",
+							className: "odp-btn",
+							disabled: checking || busy !== "" || info === null || !Array.isArray(info.served) || info.served.length === 0,
+							onClick: checkAvailability
+						}, checking ? t("btn.checking") : t("btn.check")),
+						candidates.length > 0 ? h("input", {
+							key: "search",
+							className: "odp-field",
+							type: "search",
+							value: query,
+							placeholder: t("models.search"),
+							"aria-label": t("models.search"),
+							onChange: (event) => setQuery(event.target.value)
+						}) : null
+					]),
+					checkLine !== null
+						? h("div", {
+							key: "checkline",
+							className: checkLine.ok ? "odp-line odp-ok" : checkLine.warn ? "odp-line odp-warn" : "odp-line odp-err",
+							"aria-live": "polite",
+							role: checkLine.ok || checkLine.warn ? "status" : "alert"
+						}, [
+							checkLine.text,
+							unavailable.length > 0
+								? h("button", {
+									key: "drop",
+									type: "button",
+									className: "odp-link",
+									style: { marginLeft: "8px" },
+									disabled: busy !== "",
+									onClick: dropUnavailable
+								}, t("check.drop"))
+								: null
+						])
+						: null,
 					candidates.length === 0
-						? h("div", { key: "none", className: "odp-note" }, t("models.none"))
-						: h("div", { key: "picker" }, [
+						? h("div", { key: "none", className: "odp-hint" }, t("models.none"))
+						: h("div", { key: "picker", className: "odp-col" }, [
 							h("div", { key: "toolbar", className: "odp-toolbar" }, [
-								h("div", { key: "search", className: "odp-field" }, h("input", {
-									type: "search",
-									value: query,
-									placeholder: t("models.search"),
-									"aria-label": t("models.search"),
-									onChange: (event) => setQuery(event.target.value)
-								})),
+								h("span", { key: "count", className: "odp-count" }, filtered.length === candidates.length
+									? interpolate(t("models.count"), { picked: picked === null ? "—" : currentPicked.size, total: candidates.length })
+									: interpolate(t("models.countVisible"), { picked: picked === null ? "—" : currentPicked.size, total: candidates.length, visible: filtered.length })),
 								h("div", { key: "seg", className: "odp-seg", role: "group", "aria-label": t("filter.label") },
 									[["all", "filter.all"], ["on", "filter.on"], ["off", "filter.off"]].map(([val, lbl]) =>
 										h("button", {
@@ -986,9 +1357,10 @@ window.__ModuleLoader__.load({
 								])
 							]),
 							filtered.length > 0
-								? h("div", { key: "list", className: "odp-models" }, filtered.map((row, index) => {
+								? h("ul", { key: "list", className: "odp-list" }, filtered.map((row, index) => {
 									const boxId = "odp-cand-" + index;
-									return h("label", { key: row.id, className: "odp-model", htmlFor: boxId, "data-model": row.id }, [
+									const details = [row.id, row.api !== undefined ? protocolLabel(t, row.api) : "", ...tagsOf(row)].filter((part) => part.length > 0).join(" · ");
+									return h("li", { key: row.id }, h("label", { className: "odp-cand", htmlFor: boxId, "data-model": row.id }, [
 										h("input", {
 											key: "check",
 											id: boxId,
@@ -996,23 +1368,19 @@ window.__ModuleLoader__.load({
 											checked: currentPicked.has(row.id),
 											onChange: () => toggle(row.id)
 										}),
-										h("div", { key: "text" }, [
-											h("div", { key: "name", className: "odp-model-name" }, row.name ?? row.id),
-											h("div", { key: "id", className: "odp-model-id" }, [
-												row.id,
-												row.api !== undefined ? " · " + protocolLabel(t, row.api) : ""
-											].join(""))
-										]),
-										h("div", { key: "tags", className: "odp-tags" }, tagsOf(row).map((tag) => h("span", { key: tag, className: "odp-tag" }, tag)))
-									]);
+										h("div", { key: "body", className: "odp-cand-body" }, [
+											h("div", { key: "name", className: "odp-cand-name" }, row.name ?? row.id),
+											h("div", { key: "desc", className: "odp-cand-desc" }, details)
+										])
+									]));
 								}))
-								: h("div", { key: "nomatch", className: "odp-note" }, t("models.noMatch")),
-							h("div", { key: "commit", className: "odp-row", style: { marginTop: "8px" } }, [
+								: h("div", { key: "nomatch", className: "odp-hint" }, t("models.noMatch")),
+							h("div", { key: "commit", className: "odp-row" }, [
 								h("button", {
 									key: "apply",
 									type: "button",
-									className: "primary",
-									disabled: busy !== "" || picked === null || !dirty,
+									className: "odp-btn odp-primary",
+									disabled: busy !== "" || picked === null || !dirty || checking,
 									onClick: applyPicked
 								}, busy === "apply" ? t("btn.applying") : currentPicked.size === 0 ? t("btn.disableAll") : interpolate(t("btn.applyCount"), { n: currentPicked.size })),
 								dirty ? h("button", {
@@ -1022,30 +1390,12 @@ window.__ModuleLoader__.load({
 									disabled: busy !== "",
 									onClick: discardPicks
 								}, t("btn.discard")) : null,
-								dirty ? h("span", { key: "dirty", className: "odp-warn" }, t("dirty")) : null
+								dirty ? h("span", { key: "dirty", className: "odp-line odp-warn" }, t("dirty")) : null
 							]),
 							info !== null && Array.isArray(info.media) && info.media.length > 0
-								? h("div", { key: "media", className: "odp-note" }, interpolate(t("models.media"), { n: info.media.length }))
+								? h("div", { key: "media", className: "odp-hint" }, interpolate(t("models.media"), { n: info.media.length }))
 								: null
 						])
-				]),
-
-				// ── usage ──
-				h("div", { key: "usage", className: "odp-section" }, [
-					h("h3", { key: "h" }, t("section.usage")),
-					h("div", { key: "row", className: "odp-row" }, [
-						h("label", { key: "show", style: { display: "flex", gap: "6px", alignItems: "center", cursor: "pointer" } }, [
-							h("input", { key: "c", type: "checkbox", checked: showUsage, "aria-label": t("usage.show"), onChange: (event) => applyShowUsage(event.target.checked) }),
-							h("span", { key: "s" }, t("usage.show"))
-						]),
-						!signedIn ? h("span", { key: "who", className: "odp-note" }, t("usage.accountSignInFirst")) : null
-					]),
-					h("div", { key: "uhint", className: "odp-note" }, t("usage.hint")),
-					usageLine !== null ? h("div", { key: "uline", className: usageLine.kind === "ok" ? "odp-ok" : "odp-err", "aria-live": "polite" }, usageLine.text) : null,
-					h("div", { key: "usage-actions", className: "odp-row" }, [
-						h("button", { key: "refresh", type: "button", disabled: busy !== "", onClick: refreshUsage }, t("btn.refreshUsage"))
-					]),
-					usageBlock()
 				])
 			]);
 		}
@@ -1104,22 +1454,25 @@ window.__ModuleLoader__.load({
 					const seq = ++seqRef.current;
 					setLoading(true);
 					try {
-						const [res, cardsRes] = await Promise.all([
-							fetch(API.usage + (force ? "?force=1" : ""), { cache: "no-store" }),
-							fetch(API.resetCards, { cache: "no-store" })
-						]);
+						const res = await fetch(API.usage + (force ? "?force=1" : ""), { cache: "no-store" });
 						const json = await res.json().catch(() => null);
-						const cardsJson = await cardsRes.json().catch(() => null);
 						if (!alive || seq !== seqRef.current) return;
-						if (cardsJson !== null) setCards(cardsJson);
 						if (!res.ok || json === null || json.ok !== true) {
 							setError(errorTextOf(res, json));
 						} else {
 							setData(json);
 							setError(null);
-							if (usageEnabledSignal === null && json.showUsage === false) {
+							if (json.disabled === true || (usageEnabledSignal === null && json.showUsage === false)) {
+								setCards(null);
 								setEnabled(false);
+								return;
 							}
+							// Reset cards are background data for this widget too; when the
+							// host says usage is off, do not even ask for them.
+							const cardsRes = await fetch(API.resetCards, { cache: "no-store" });
+							const cardsJson = await cardsRes.json().catch(() => null);
+							if (!alive || seq !== seqRef.current) return;
+							if (cardsJson !== null) setCards(cardsJson);
 						}
 					} catch (e) {
 						if (!alive || seq !== seqRef.current) return;

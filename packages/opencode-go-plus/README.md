@@ -39,6 +39,7 @@ Restart DSH after installation so the plugin card and sidebar widget load.
 ## Plan usage & commands
 
 - **Sidebar widget**: When **Show plan usage in the sidebar** is enabled, shows rolling (5h), weekly, and monthly quota bars in wide mode and the monthly percentage badge (`GO` before load/on error) in collapsed mode. Turning the switch off hides the widget immediately and stops background polling.
+- **Settings card**: Shows the same rolling / weekly / monthly quota preview inline with a **Refresh usage** button; turning the switch off hides both the card preview and the sidebar widget.
 - **Chat commands**:
   - `/opencode-go-plus-usage` — print rolling, weekly, and monthly quota windows in chat.
   - `/opencode-go-plus-refresh` — sync the live gateway model list into settings.

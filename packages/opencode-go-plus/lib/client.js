@@ -55,6 +55,9 @@ window.__ModuleLoader__.load({
 			"title.loading": "读取中…",
 			"title.count": "{n} 个模型已启用",
 			"desc": "连接 OpenCode GO 网关、登录 OpenCode 账号，并选择要在此使用的模型。",
+			"section.connection": "连接",
+			"section.usage": "用量与额度",
+			"section.models": "模型",
 			"field.baseUrl": "网关地址",
 			"key.placeholderSet": "已配置，留空则不修改",
 			"key.placeholderNew": "粘贴 API 密钥",
@@ -107,6 +110,8 @@ window.__ModuleLoader__.load({
 			"check.ok": "已检查 {n} 个模型，全部可用 · {ms} ms",
 			"check.blocked": " · 另有被政策或地区限制的：{ids}",
 			"check.unavailable": "以下模型网关仍在列出，但提供方已不再提供：{ids}（已检查 {n} 个 · {ms} ms）",
+			"check.unknown": "以下模型未能确认状态（凭据、网络或协议问题）：{ids}（已检查 {n} 个 · {ms} ms）",
+			"check.restricted": "已检查 {n} 个模型，其中以下被政策或地区限制：{ids}（{ms} ms）",
 			"check.failed": "检查失败：{msg}",
 			"check.removed": "已移除并保存：{ids}（现在启用 {n} 个）",
 			"check.dirty": "当前有未应用的改动，请先点「启用所选」或「放弃改动」，再移除这些模型。",
@@ -149,6 +154,7 @@ window.__ModuleLoader__.load({
 			"usage.weekly": "每周窗口",
 			"usage.monthly": "月额度",
 			"usage.refresh": "刷新",
+			"btn.refreshUsage": "刷新用量",
 			"usage.loading": "读取用量…",
 			"usage.resetsIn": "{time} 后重置",
 			"usage.resetsAt": "{date} 重置",
@@ -183,6 +189,9 @@ window.__ModuleLoader__.load({
 			"title.loading": "Loading…",
 			"title.count": "{n} model(s) enabled",
 			"desc": "Connect to the OpenCode GO gateway, sign in to your OpenCode account, and choose which models to use here.",
+			"section.connection": "Connection",
+			"section.usage": "Usage and quota",
+			"section.models": "Models",
 			"field.baseUrl": "Gateway URL",
 			"key.placeholderSet": "Configured — leave blank to keep",
 			"key.placeholderNew": "Paste the API key",
@@ -235,6 +244,8 @@ window.__ModuleLoader__.load({
 			"check.ok": "Checked {n} model(s), all available · {ms} ms",
 			"check.blocked": " · also restricted by policy or region: {ids}",
 			"check.unavailable": "The gateway still lists these, but the provider no longer serves them: {ids} (checked {n} · {ms} ms)",
+			"check.unknown": "Could not verify these models (credential, network, or protocol problem): {ids} (checked {n} · {ms} ms)",
+			"check.restricted": "Checked {n} model(s); restricted by policy or region: {ids} ({ms} ms)",
 			"check.failed": "Check failed: {msg}",
 			"check.removed": "Removed and saved: {ids} ({n} now enabled)",
 			"check.dirty": "There are unapplied changes; click Enable selected or Discard first, then remove these models.",
@@ -277,6 +288,7 @@ window.__ModuleLoader__.load({
 			"usage.weekly": "Weekly",
 			"usage.monthly": "Monthly",
 			"usage.refresh": "Refresh",
+			"btn.refreshUsage": "Refresh usage",
 			"usage.loading": "Loading usage…",
 			"usage.resetsIn": "resets in {time}",
 			"usage.resetsAt": "resets {date}",
@@ -333,81 +345,109 @@ window.__ModuleLoader__.load({
 			tag.dataset.plugin = "dsh-opencode-go-plus";
 			tag.dataset.pluginCss = CSS_ID;
 			tag.textContent = [
-				".ocgp-card{border:1px solid var(--dsw-alias-border-l2);border-radius:12px;list-style:none;background:var(--dsw-alias-bg-layer-3);padding:14px 16px;display:flex;flex-direction:column;gap:12px}",
-				".ocgp-head{display:flex;flex-direction:column;gap:3px;min-width:0}",
-				".ocgp-title{color:var(--dsw-alias-label-primary);font-size:15px;font-weight:600;line-height:1.4}",
-				".ocgp-desc{color:var(--dsw-alias-label-tertiary);font-size:13px;line-height:1.5}",
-				".ocgp-section{display:flex;flex-direction:column;gap:8px;padding-top:10px;border-top:1px solid var(--dsw-alias-border-l2)}",
-				".ocgp-login-title{font-size:13px;line-height:18px;font-weight:600;color:var(--dsw-alias-label-primary)}",
+				// @dsh-card-css-start — generated from packages/plugin-kit/lib/client-theme.js by `pnpm sync:ui`; do not edit by hand
+				".ocgp-card{border:1px solid var(--dsw-alias-border-l2);border-radius:12px;list-style:none;background:var(--dsw-alias-bg-layer-3);padding:14px 16px;display:flex;flex-direction:column;gap:12px;color:var(--dsw-alias-label-primary);font-size:13px;line-height:1.5;box-sizing:border-box;min-width:0}",
+				".ocgp-head{display:flex;flex-direction:column;gap:4px;min-width:0}",
+				".ocgp-title-row{display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:0}",
+				".ocgp-title{color:var(--dsw-alias-label-primary);font-size:15px;font-weight:600;line-height:1.4;overflow-wrap:anywhere}",
+				".ocgp-desc{margin:0;color:var(--dsw-alias-label-tertiary);font-size:13px;line-height:1.5}",
+				".ocgp-badge{display:inline-flex;align-items:center;box-sizing:border-box;min-height:18px;padding:1px 6px;border-radius:6px;font-size:11px;font-weight:500;line-height:16px;background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary);white-space:nowrap}",
+				".ocgp-section{display:flex;flex-direction:column;gap:8px;padding-top:10px;border-top:1px solid var(--dsw-alias-border-l2);min-width:0}",
+				".ocgp-section-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;min-width:0}",
+				".ocgp-section-title{margin:0;font-size:13px;line-height:18px;font-weight:600;letter-spacing:0;color:var(--dsw-alias-label-primary)}",
 				".ocgp-label{font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}",
-				".ocgp-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}",
-				".ocgp-field{flex:1;min-width:180px;box-sizing:border-box;height:32px;padding:0 10px;font:inherit;font-size:13px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}",
-				".ocgp-field:disabled{opacity:.5}",
-				".ocgp-btn{box-sizing:border-box;height:32px;font:inherit;cursor:pointer;border-radius:16px;padding:0 14px;font-size:13px;line-height:20px;border:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-primary);background:none}",
-				".ocgp-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}",
-				".ocgp-btn:disabled{opacity:.5;cursor:default}",
-				".ocgp-primary{background:var(--dsw-alias-button-primary-fill);color:var(--dsw-alias-label-primary-foreground);border:none}",
-				".ocgp-primary:hover:not(:disabled){background:var(--dsw-alias-button-primary-hover)}",
-				".ocgp-link{cursor:pointer;border:none;background:none;padding:0;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px}",
-				".ocgp-link:hover{color:var(--dsw-alias-label-primary)}",
-				".ocgp-line{padding:2px 0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}",
-				".ocgp-hint{padding:2px 0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}",
+				".ocgp-hint{margin:0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary);overflow-wrap:anywhere}",
+				".ocgp-line{margin:0;padding:2px 0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}",
 				".ocgp-ok{color:var(--dsw-alias-state-success-primary)}",
 				".ocgp-err{color:var(--dsw-alias-state-error-primary)}",
-				".ocgp-warn{color:var(--dsw-alias-state-warning-primary,#c98a00)}",
-				".ocgp-badge{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:6px;font-size:11px;line-height:16px;background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary)}",
-				".ocgp-tag{display:inline-block;margin-left:6px;padding:0 5px;border-radius:4px;font-size:10px;line-height:15px;background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-tertiary);vertical-align:middle}",
-				".ocgp-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}",
+				".ocgp-warn{color:var(--dsw-alias-state-warning-primary,var(--dsw-alias-state-warn-primary,#c98a00))}",
+				".ocgp-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;row-gap:8px;min-width:0}",
+				".ocgp-col{display:flex;flex-direction:column;gap:8px;min-width:0}",
+				".ocgp-field-group{flex:1 1 220px;min-width:min(180px,100%);max-width:100%;display:flex;flex-direction:column;gap:4px;box-sizing:border-box}",
+				".ocgp-field{flex:1 1 180px;min-width:min(180px,100%);max-width:100%;box-sizing:border-box;height:32px;padding:0 10px;font:inherit;font-size:13px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}",
+				".ocgp-field-group>.ocgp-field{flex:0 0 auto;width:100%;min-width:0}",
+				".ocgp-field:disabled{opacity:.5}",
+				".ocgp-field:focus-visible,.ocgp-btn:focus-visible,.ocgp-link:focus-visible,.ocgp-chip:focus-visible,.ocgp-seg-btn:focus-visible,.ocgp-check input:focus-visible{outline:2px solid var(--dsw-alias-button-primary-fill);outline-offset:2px}",
+				".ocgp-btn{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;min-height:32px;font:inherit;cursor:pointer;border-radius:16px;padding:0 14px;font-size:13px;line-height:20px;text-align:center;border:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-primary);background:none;text-decoration:none}",
+				".ocgp-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}",
+				".ocgp-btn:disabled{opacity:.5;cursor:default}",
+				".ocgp-primary{background:var(--dsw-alias-button-primary-fill);color:var(--dsw-alias-label-primary-foreground);border-color:transparent}",
+				".ocgp-primary:hover:not(:disabled){background:var(--dsw-alias-button-primary-hover)}",
+				".ocgp-link{cursor:pointer;border:none;background:none;padding:0;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;line-height:18px;text-decoration:none}",
+				".ocgp-link:hover:not(:disabled){color:var(--dsw-alias-label-primary)}",
+				".ocgp-link:disabled{opacity:.4;cursor:default}",
+				".ocgp-check{display:inline-flex;align-items:center;gap:6px;font-size:13px;line-height:18px;color:var(--dsw-alias-label-primary);cursor:default}",
+				".ocgp-check:has(input:not(:disabled)){cursor:pointer}",
+				".ocgp-check input{flex:none;margin:0}",
+				".ocgp-options{display:flex;flex-direction:column;gap:8px}",
+				".ocgp-option{display:flex;gap:8px;align-items:flex-start;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;padding:8px 10px;cursor:default;background:var(--dsw-alias-bg-layer-2);box-sizing:border-box}",
+				".ocgp-option:has(input:not(:disabled)){cursor:pointer}",
+				".ocgp-option:hover:has(input:not(:disabled)){background:var(--dsw-alias-interactive-bg-hover)}",
+				".ocgp-option[data-selected=\"true\"]{border-color:var(--dsw-alias-button-primary-fill)}",
+				".ocgp-option input{margin-top:3px;flex:none}",
+				".ocgp-option-body{display:flex;flex-direction:column;gap:2px;min-width:0}",
+				".ocgp-option-title{font-size:13px;line-height:18px;color:var(--dsw-alias-label-primary);font-weight:500;display:flex;align-items:center;gap:6px;flex-wrap:wrap}",
+				".ocgp-option-desc{font-size:11px;line-height:15px;color:var(--dsw-alias-label-tertiary)}",
+				".ocgp-pending{display:flex;flex-direction:column;gap:8px;padding:10px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);min-width:0}",
+				".ocgp-code-box{display:flex;align-items:center;gap:8px;flex-wrap:wrap}",
+				".ocgp-code{font-family:var(--ds-font-family-code);font-size:14px;font-weight:600;letter-spacing:.08em;user-select:all;color:var(--dsw-alias-label-primary);overflow-wrap:anywhere}",
+				".ocgp-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}",
 				".ocgp-toolbar-actions{display:inline-flex;align-items:center;gap:10px;margin-left:auto}",
 				".ocgp-count{font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}",
 				".ocgp-seg{display:inline-flex;border:1px solid var(--dsw-alias-border-l2);border-radius:14px;overflow:hidden}",
-				".ocgp-seg button{box-sizing:border-box;height:26px;padding:0 10px;font:inherit;font-size:12px;line-height:24px;border:none;background:none;color:var(--dsw-alias-label-secondary);cursor:pointer}",
-				".ocgp-seg button+button{border-left:1px solid var(--dsw-alias-border-l2)}",
-				".ocgp-seg button:hover{background:var(--dsw-alias-interactive-bg-hover)}",
-				".ocgp-seg button[aria-pressed=\"true\"]{background:var(--dsw-alias-button-primary-fill);color:var(--dsw-alias-label-primary-foreground)}",
-				".ocgp-chip{box-sizing:border-box;height:26px;padding:0 10px;font:inherit;font-size:12px;line-height:24px;border:1px solid var(--dsw-alias-border-l2);border-radius:14px;background:none;color:var(--dsw-alias-label-secondary);cursor:pointer}",
-				".ocgp-chip:hover{background:var(--dsw-alias-interactive-bg-hover)}",
+				".ocgp-seg-btn{box-sizing:border-box;height:26px;padding:0 10px;font:inherit;font-size:12px;line-height:24px;border:none;border-radius:0;background:none;color:var(--dsw-alias-label-secondary);cursor:pointer}",
+				".ocgp-seg-btn+.ocgp-seg-btn{border-left:1px solid var(--dsw-alias-border-l2)}",
+				".ocgp-seg-btn:hover{background:var(--dsw-alias-interactive-bg-hover)}",
+				".ocgp-seg-btn[aria-pressed=\"true\"]{background:var(--dsw-alias-button-primary-fill);color:var(--dsw-alias-label-primary-foreground)}",
+				".ocgp-seg-btn[aria-pressed=\"true\"]:hover{background:var(--dsw-alias-button-primary-hover);color:var(--dsw-alias-label-primary-foreground)}",
+				".ocgp-seg-btn:focus-visible{outline-offset:-2px}",
+				".ocgp-chip{box-sizing:border-box;min-height:26px;padding:0 10px;font:inherit;font-size:12px;line-height:24px;border:1px solid var(--dsw-alias-border-l2);border-radius:14px;background:none;color:var(--dsw-alias-label-secondary);cursor:pointer}",
+				".ocgp-chip:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}",
+				".ocgp-chip:disabled{opacity:.5;cursor:default}",
 				".ocgp-chip[aria-pressed=\"true\"]{background:var(--dsw-alias-button-primary-fill);color:var(--dsw-alias-label-primary-foreground)}",
-				".ocgp-link:disabled{opacity:.4;cursor:default}",
-				".ocgp-list{display:flex;flex-direction:column;gap:1px;margin:0;padding:4px;list-style:none;max-height:min(340px,42vh);overflow-y:auto;border:1px solid var(--dsw-alias-border-l2);border-radius:8px}",
-				".ocgp-cand{border-radius:6px;display:flex;align-items:flex-start;gap:8px;padding:5px 8px;cursor:pointer}",
+				".ocgp-chip[aria-pressed=\"true\"]:hover:not(:disabled){background:var(--dsw-alias-button-primary-hover);color:var(--dsw-alias-label-primary-foreground)}",
+				".ocgp-list{display:flex;flex-direction:column;gap:1px;margin:0;padding:4px;list-style:none;max-height:min(340px,42vh);overflow-y:auto;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;box-sizing:border-box}",
+				".ocgp-cand{border-radius:6px;display:flex;align-items:flex-start;gap:8px;padding:5px 8px;cursor:pointer;min-width:0}",
 				".ocgp-cand:hover{background:var(--dsw-alias-interactive-bg-hover)}",
-				// the read-only row shares the layout but is not clickable, so it
-				// must not suggest otherwise
 				".ocgp-cand input{flex:none;margin-top:2px}",
 				".ocgp-cand-body{flex:1;min-width:0}",
-				// Two lines per model: the readable name, then its facts. The
-				// gateway id is a near-duplicate of the name for most models
-				// (glm-5.3-flash / GLM-5.3-Flash), so it is shown only when it
-				// says something the name does not.
 				".ocgp-cand-name{font-size:13px;line-height:17px;color:var(--dsw-alias-label-primary);font-weight:500;overflow-wrap:anywhere}",
 				".ocgp-cand-desc{font-size:11px;line-height:15px;color:var(--dsw-alias-label-tertiary);overflow-wrap:anywhere}",
 				".ocgp-cand-key{font-family:var(--ds-font-family-code)}",
-				// plan-usage switch on the card
-				".ocgp-check{display:flex;align-items:center;gap:6px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-primary);cursor:pointer}",
-				".ocgp-check input{margin:0}",
-				// sidebar plan-usage widget
-				".ocgp-uw{box-sizing:border-box;width:100%;min-width:0;padding:6px 6px 4px;display:flex;flex-direction:column;gap:4px;border-top:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-primary)}",
+				".ocgp-tag{display:inline-block;margin-left:6px;padding:0 5px;border-radius:4px;font-size:10px;line-height:15px;background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-tertiary);vertical-align:middle}",
+				".ocgp-usage{display:flex;flex-direction:column;gap:6px;padding:10px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);min-width:0}",
+				".ocgp-window{display:flex;flex-direction:column;gap:3px;margin:2px 0}",
+				".ocgp-window-head{display:flex;justify-content:space-between;gap:8px;font-size:11px;line-height:15px;color:var(--dsw-alias-label-secondary)}",
+				".ocgp-bar{height:5px;border-radius:3px;background:var(--dsw-alias-border-l2);overflow:hidden;min-width:120px}",
+				".ocgp-bar>span{display:block;height:100%;border-radius:3px;background:var(--dsw-alias-state-success-primary)}",
+				// @dsh-card-css-end
+				// ── sidebar usage widget styles ──
+				// @dsh-sidebar-css-start — generated from packages/plugin-kit/lib/client-theme.js by `pnpm sync:ui`; do not edit by hand
+				".ocgp-uw{box-sizing:border-box;width:100%;min-width:0;padding:6px 6px 4px;display:flex;flex-direction:column;gap:4px;border-top:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-primary);font-size:11px;line-height:15px;font-variant-numeric:tabular-nums}",
 				".ocgp-uw:hover{background:var(--dsw-alias-interactive-bg-hover)}",
-				".ocgp-uw-head{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;font-weight:600;line-height:18px}",
-				".ocgp-uw-refresh{cursor:pointer;border:none;background:none;padding:0;color:var(--dsw-alias-label-secondary);font-size:11px;line-height:18px}",
-				".ocgp-uw-refresh:hover{color:var(--dsw-alias-label-primary)}",
+				".ocgp-uw-head{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;font-size:12px;font-weight:600;line-height:18px}",
+				".ocgp-uw-title{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-primary);font-weight:600}",
+				".ocgp-uw-refresh{flex:none;cursor:pointer;border:none;background:none;padding:0;color:var(--dsw-alias-label-secondary);font:inherit;font-size:11px;line-height:18px}",
+				".ocgp-uw-refresh:hover:not(:disabled){color:var(--dsw-alias-label-primary)}",
+				".ocgp-uw-refresh:disabled{opacity:.45;cursor:default}",
 				".ocgp-uw-row{display:flex;flex-direction:column;gap:3px;min-width:0}",
-				".ocgp-uw-label{display:flex;justify-content:space-between;gap:8px;font-size:11px;line-height:15px;color:var(--dsw-alias-label-secondary)}",
-				".ocgp-uw-label b{font-weight:500;color:var(--dsw-alias-label-primary)}",
+				".ocgp-uw-label{display:flex;align-items:baseline;justify-content:space-between;gap:8px;min-width:0;font-size:11px;line-height:15px;color:var(--dsw-alias-label-secondary)}",
+				".ocgp-uw-label>:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:400}",
+				".ocgp-uw-label b{flex:none;font-weight:500;color:var(--dsw-alias-label-primary)}",
 				".ocgp-uw-meta{display:flex;align-items:center;gap:6px;min-width:0}",
-				".ocgp-uw-meta .ocgp-uw-track{flex:1;min-width:0}",
-				".ocgp-uw-meta>span{font-size:10px;line-height:14px;color:var(--dsw-alias-label-secondary);white-space:nowrap;flex:none}",
-				".ocgp-uw-track{box-sizing:border-box;height:5px;border-radius:3px;background:var(--dsw-alias-border-l2);overflow:hidden}",
-				".ocgp-uw-fill{height:100%;border-radius:3px;transition:width .4s ease}",
-				".ocgp-uw-err{font-size:11px;line-height:16px;color:var(--dsw-alias-label-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
-				".ocgp-uw-rail{box-sizing:border-box;width:36px;height:36px;display:flex;align-items:center;justify-content:center;border-radius:8px;font-size:10px;font-weight:700;color:var(--dsw-alias-label-primary);cursor:default}",
-				".ocgp-uw-rail:hover{background:var(--dsw-alias-interactive-bg-hover)}",
-				".ocgp-btn:focus-visible,.ocgp-link:focus-visible,.ocgp-seg button:focus-visible,.ocgp-chip:focus-visible,.ocgp-uw-refresh:focus-visible{outline:2px solid var(--dsw-alias-button-primary-fill);outline-offset:2px}",
-				".ocgp-pending{display:flex;flex-direction:column;gap:8px;padding:10px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2)}",
-				".ocgp-code-box{display:flex;align-items:center;gap:8px;flex-wrap:wrap}",
-				".ocgp-code{font-family:var(--ds-font-family-code);font-size:14px;font-weight:600;letter-spacing:.08em;user-select:all;color:var(--dsw-alias-label-primary)}"
-			].join("");
+				".ocgp-uw-track{flex:1 1 auto;min-width:0;box-sizing:border-box;height:5px;border-radius:3px;background:var(--dsw-alias-border-l2);overflow:hidden}",
+				".ocgp-uw-fill{display:block;height:100%;border-radius:3px;background:var(--dsw-alias-state-success-primary);transition:width .4s ease}",
+				".ocgp-uw-fill.warn{background:var(--dsw-alias-state-warning-primary,var(--dsw-alias-state-warn-primary,#c98a00))}",
+				".ocgp-uw-fill.crit{background:var(--dsw-alias-state-error-primary)}",
+				".ocgp-uw-when{flex:none;white-space:nowrap;color:var(--dsw-alias-label-secondary);font-size:10px;line-height:14px}",
+				".ocgp-uw-err{color:var(--dsw-alias-state-error-primary);font-size:11px;line-height:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+				".ocgp-uw-note{color:var(--dsw-alias-label-tertiary);font-size:10px;line-height:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+				".ocgp-uw-rail{box-sizing:border-box;width:36px;height:36px;display:flex;align-items:center;justify-content:center;border-radius:8px;font-size:10px;font-weight:700;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-interactive-bg-hover);font-variant-numeric:tabular-nums;cursor:default}",
+				".ocgp-uw-rail.warn{color:var(--dsw-alias-state-warning-primary,var(--dsw-alias-state-warn-primary,#c98a00))}",
+				".ocgp-uw-rail.crit{color:var(--dsw-alias-state-error-primary)}",
+				".ocgp-uw-refresh:focus-visible{outline:2px solid var(--dsw-alias-button-primary-fill);outline-offset:2px}",
+				// @dsh-sidebar-css-end
+			].join("\n");
 			document.head.appendChild(tag);
 		}
 
@@ -500,6 +540,12 @@ window.__ModuleLoader__.load({
 			// plan-usage switch (persisted through /config; applies immediately)
 			const [showUsage, setShowUsage] = react.useState(true);
 			const [usageLine, setUsageLine] = react.useState(null);
+			const [usage, setUsage] = react.useState(null);
+			const [usageBusy, setUsageBusy] = react.useState(false);
+			const [settingUsage, setSettingUsage] = react.useState(false);
+			const usageSeqRef = react.useRef(0);
+			const checkSeqRef = react.useRef(0);
+			const [, setUsageClock] = react.useState(0);
 
 			react.useEffect(() => () => {
 				if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
@@ -605,6 +651,7 @@ window.__ModuleLoader__.load({
 						})
 					});
 					loadInfo();
+					void refreshUsage(true);
 				} finally {
 					setSaving(false);
 				}
@@ -694,6 +741,7 @@ window.__ModuleLoader__.load({
 				setLoginState(json);
 				loadInfo();
 				announceUsageRefresh();
+				void refreshUsage(true);
 			};
 
 			const logoutAccount = async () => {
@@ -716,6 +764,13 @@ window.__ModuleLoader__.load({
 				setLoginLine({ ok: true, text: t("login.loggedOut") });
 				loadInfo();
 				announceUsageRefresh();
+				if (json.keyConfigured === true) {
+					void refreshUsage(true);
+				} else {
+					usageSeqRef.current += 1;
+					setUsageBusy(false);
+					setUsage(null);
+				}
 			};
 
 			// While the host is polling OpenCode Console, the card polls the
@@ -734,6 +789,7 @@ window.__ModuleLoader__.load({
 						setPopupBlocked(false);
 						loadInfo();
 						announceUsageRefresh();
+						void refreshUsage(true);
 					} else if (json.state === "choose_workspace" && Array.isArray(json.workspaces) && json.workspaces.length > 0) {
 						setWorkspaceChoice(json.workspaces[0].id);
 						clearInterval(statusTimer);
@@ -754,10 +810,70 @@ window.__ModuleLoader__.load({
 				// eslint-disable-next-line react-hooks/exhaustive-deps
 			}, [loginPhase, loginCode]);
 
+			const refreshUsage = async (force = false) => {
+				const seq = ++usageSeqRef.current;
+				setUsageBusy(true);
+				try {
+					const { res, json } = await requestJson(API.usage, force ? { method: "POST", cache: "no-store" } : { cache: "no-store" });
+					if (seq !== usageSeqRef.current) return;
+					if (json !== null && json.disabled === true) {
+						setUsage({ disabled: true });
+						return;
+					}
+					if (!res.ok || json === null || json.ok !== true) {
+						setUsage({ error: String((json && json.error) || "HTTP " + res.status) });
+						return;
+					}
+					setUsage(json);
+				} catch (error) {
+					if (seq !== usageSeqRef.current) return;
+					setUsage({ error: String((error && error.message) || error) });
+				} finally {
+					if (seq === usageSeqRef.current) setUsageBusy(false);
+				}
+			};
+
+			react.useEffect(() => {
+				void refreshUsage(false);
+				// eslint-disable-next-line react-hooks/exhaustive-deps
+			}, []);
+
+			react.useEffect(() => {
+				if (!showUsage) return undefined;
+				let alive = true;
+				const isVisible = () => typeof document === "undefined" || document.visibilityState !== "hidden";
+				const refresh = () => {
+					if (!alive || !isVisible()) return;
+					setUsageClock((value) => value + 1);
+					void refreshUsage(false);
+				};
+				const timerHost = typeof window !== "undefined" && typeof window.setInterval === "function" ? window : globalThis;
+				const timer = timerHost.setInterval(refresh, 60000);
+				if (timer !== null && typeof timer === "object" && typeof timer.unref === "function") timer.unref();
+				const onVisible = () => {
+					if (!alive) return;
+					setUsageClock((value) => value + 1);
+					if (isVisible()) void refreshUsage(false);
+				};
+				if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+					document.addEventListener("visibilitychange", onVisible);
+				}
+				return () => {
+					alive = false;
+					timerHost.clearInterval(timer);
+					if (typeof document !== "undefined" && typeof document.removeEventListener === "function") {
+						document.removeEventListener("visibilitychange", onVisible);
+					}
+				};
+				// eslint-disable-next-line react-hooks/exhaustive-deps
+			}, [showUsage]);
+
 			// The usage switch applies immediately: hide/show the sidebar widget
 			// now, then persist the flag in the background. Pressing Save is not
 			// required for this one because the widget has no draft state to lose.
 			const applyShowUsage = async (value) => {
+				if (settingUsage) return;
+				setSettingUsage(true);
 				setShowUsage(value);
 				setUsageLine(null);
 				// Hiding is instant. Showing waits until the host has persisted the
@@ -777,11 +893,20 @@ window.__ModuleLoader__.load({
 						setUsageLine({ ok: false, text: t("usage.failed", { msg: String((json && json.error) || "HTTP " + res.status) }) });
 						return;
 					}
-					if (value === true) announceUsageEnabled(true);
+					if (value === true) {
+						announceUsageEnabled(true);
+						void refreshUsage(true);
+					} else {
+						usageSeqRef.current += 1;
+						setUsageBusy(false);
+						setUsage({ disabled: true });
+					}
 				} catch (error) {
 					setShowUsage(!value);
 					announceUsageEnabled(!value);
 					setUsageLine({ ok: false, text: t("usage.failed", { msg: String((error && error.message) || error) }) });
+				} finally {
+					setSettingUsage(false);
 				}
 			};
 
@@ -844,6 +969,7 @@ window.__ModuleLoader__.load({
 			// `/v1/models` cannot answer this: it kept advertising union-alpha
 			// after the provider retired it, so only a real request tells.
 			const checkAvailability = async () => {
+				const seq = ++checkSeqRef.current;
 				setChecking(true);
 				setCheckLine(null);
 				setUnavailable([]);
@@ -853,22 +979,31 @@ window.__ModuleLoader__.load({
 						headers: { "content-type": "application/json" },
 						body: "{}"
 					});
+					if (seq !== checkSeqRef.current) return;
 					if (res.status === 0 || !json || json.ok !== true) {
 						setCheckLine({ ok: false, text: t("check.failed", { msg: String((json && json.error) || "HTTP " + res.status) }) });
 						return;
 					}
 					const gone = Array.isArray(json.unavailable) ? json.unavailable : [];
 					const blocked = Array.isArray(json.blocked) ? json.blocked : [];
+					const unknown = Array.isArray(json.unknown) ? json.unknown : [];
 					setUnavailable(gone);
+					const parts = [];
+					if (gone.length > 0) parts.push(t("check.unavailable", { ids: gone.join(", "), n: json.checked, ms: json.ms }));
+					if (unknown.length > 0) parts.push(t("check.unknown", { ids: unknown.join(", "), n: json.checked, ms: json.ms }));
+					const verified = gone.length === 0 && unknown.length === 0;
+					if (parts.length === 0) {
+						parts.push(blocked.length > 0
+							? t("check.restricted", { ids: blocked.join(", "), n: json.checked, ms: json.ms })
+							: t("check.ok", { n: json.checked, ms: json.ms }));
+					}
 					setCheckLine({
-						ok: gone.length === 0,
-						text: gone.length > 0
-							? t("check.unavailable", { ids: gone.join(", "), n: json.checked, ms: json.ms })
-							: t("check.ok", { n: json.checked, ms: json.ms })
-								+ (blocked.length > 0 ? t("check.blocked", { ids: blocked.join(", ") }) : "")
+						ok: verified && blocked.length === 0,
+						warn: verified && blocked.length > 0,
+						text: parts.join(" ") + (blocked.length > 0 && !verified ? t("check.blocked", { ids: blocked.join(", ") }) : "")
 					});
 				} finally {
-					setChecking(false);
+					if (seq === checkSeqRef.current) setChecking(false);
 				}
 			};
 
@@ -900,6 +1035,10 @@ window.__ModuleLoader__.load({
 			// Re-read the live list. Kept separate from `loadInfo` only so the
 			// button can show its own busy state; the work is the same request.
 			const reload = async () => {
+				checkSeqRef.current += 1;
+				setChecking(false);
+				setUnavailable([]);
+				setCheckLine(null);
 				setFetching(true);
 				setModelLine(null);
 				try {
@@ -987,6 +1126,10 @@ window.__ModuleLoader__.load({
 					// and the boxes render from `picked`.
 					setPicked(applied);
 					setBaseline(applied);
+					checkSeqRef.current += 1;
+					setChecking(false);
+					setUnavailable([]);
+					setCheckLine(null);
 					setCandidates((current) => current === null
 						? null
 						: current.map((c) => applied.has(c.id) === c.enabled ? c : { ...c, enabled: applied.has(c.id) }));
@@ -1035,6 +1178,59 @@ window.__ModuleLoader__.load({
 				&& (picked.size !== baseline.size || [...picked].some((id) => !baseline.has(id)));
 			const allVisiblePicked = visible.length > 0 && visiblePicked === visible.length;
 
+			const renderUsagePanel = () => {
+				if (!showUsage || usage === null || usage.disabled === true) return null;
+				if (typeof usage.error === "string" && usage.error.length > 0) {
+					return react_jsx_runtime.jsx("div", {
+						className: "ocgp-usage",
+						children: react_jsx_runtime.jsx("div", { className: "ocgp-line ocgp-err", role: "alert", children: t("usage.error", { msg: usage.error }) })
+					});
+				}
+				const rawWindows = Array.isArray(usage.windows) ? usage.windows : [];
+				const rows = rawWindows.filter((window) => window !== null && typeof window === "object" && typeof window.percent === "number").map((window) => {
+					const safe = Math.max(0, Math.min(100, window.percent));
+					const pct = Math.round(safe);
+					const labelKey = USAGE_WINDOW_LABELS[window.id];
+					const label = labelKey !== undefined
+						? t(labelKey)
+						: (typeof window.label === "string" && window.label.length > 0 ? window.label : window.id);
+					const resetAt = typeof window.resetsAt === "string" && window.resetsAt.length > 0 ? new Date(window.resetsAt).getTime() : Number.NaN;
+					const countdown = Number.isFinite(resetAt) ? t("usage.resetsIn", { time: fmtDuration(resetAt - Date.now(), t) }) : "";
+					const statusKey = "usage.status." + window.status;
+					const detail = window.status !== null && window.status !== "ok"
+						? (t(statusKey) !== statusKey ? t(statusKey) : String(window.status))
+						: countdown;
+					return react_jsx_runtime.jsx("div", {
+						className: "ocgp-window",
+						children: [
+							react_jsx_runtime.jsx("div", {
+								className: "ocgp-window-head",
+								children: [
+									react_jsx_runtime.jsx("span", { children: label }),
+									react_jsx_runtime.jsx("span", { children: t("usage.pctUsed", { pct }) })
+								]
+							}),
+							react_jsx_runtime.jsx("div", {
+								className: "ocgp-bar",
+								role: "progressbar",
+								"aria-label": label,
+								"aria-valuemin": 0,
+								"aria-valuemax": 100,
+								"aria-valuenow": pct,
+								children: react_jsx_runtime.jsx("span", { style: { width: safe + "%" } })
+							}),
+							detail.length > 0 ? react_jsx_runtime.jsx("div", {
+								className: "ocgp-hint",
+								title: Number.isFinite(resetAt) ? t("usage.resetsAt", { date: fmtDate(resetAt) }) : undefined,
+								children: detail
+							}) : null
+						]
+					}, window.id);
+				});
+				if (rows.length === 0) return null;
+				return react_jsx_runtime.jsx("div", { className: "ocgp-usage", children: rows });
+			};
+
 			if (props && props.view === "summary") return t("desc");
 
 			return react_jsx_runtime.jsx("li", {
@@ -1044,9 +1240,9 @@ window.__ModuleLoader__.load({
 						className: "ocgp-head",
 						children: [
 							react_jsx_runtime.jsx("div", {
-								className: "ocgp-title",
+								className: "ocgp-title-row",
 								children: [
-									"OpenCode GO Plus",
+									react_jsx_runtime.jsx("div", { className: "ocgp-title", children: "OpenCode GO Plus" }),
 									react_jsx_runtime.jsx("span", {
 										className: "ocgp-badge",
 										children: count === null ? t("title.loading") : t("title.count", { n: count })
@@ -1060,85 +1256,23 @@ window.__ModuleLoader__.load({
 						]
 					}),
 
-					// ── connection ──
+					// ── OpenCode account sign-in ──
 					react_jsx_runtime.jsx("div", {
 						className: "ocgp-section",
 						children: [
 							react_jsx_runtime.jsx("div", {
-								className: "ocgp-label",
+								className: "ocgp-section-head",
 								children: [
-									t("field.baseUrl"),
+									react_jsx_runtime.jsx("h3", {
+										className: "ocgp-section-title",
+										children: t("login.title")
+									}),
 									react_jsx_runtime.jsx("span", {
 										className: "ocgp-badge",
 										children: t(signedIn ? "login.signedIn" : legacyKeyConfigured ? "login.legacy" : "login.signedOut")
 									})
 								]
 							}),
-							react_jsx_runtime.jsx("div", {
-								className: "ocgp-row",
-								children: react_jsx_runtime.jsx("input", {
-									className: "ocgp-field",
-									type: "text",
-									value: baseURL,
-									placeholder: "https://opencode.ai/zen/go",
-									"aria-label": t("field.baseUrl"),
-									disabled: saving,
-									onChange: (event) => setBaseURL(event.target.value)
-								})
-							}),
-							!draftBaseOfficial && react_jsx_runtime.jsx("div", {
-								className: "ocgp-row",
-								children: react_jsx_runtime.jsx("input", {
-									className: "ocgp-field",
-									type: "password",
-									value: apiKey,
-									autoComplete: "off",
-									spellCheck: false,
-									placeholder: legacyKeyConfigured ? t("key.placeholderSet") : t("key.placeholderNew"),
-									"aria-label": t("key.label"),
-									disabled: saving,
-									onChange: (event) => setApiKey(event.target.value)
-								})
-							}),
-							react_jsx_runtime.jsx("div", {
-								className: "ocgp-row",
-								children: [
-									react_jsx_runtime.jsx("button", {
-										type: "button",
-										className: "ocgp-btn ocgp-primary",
-										onClick: saveConnection,
-										disabled: saving || baseURL.trim().length === 0,
-										children: saving ? t("btn.saving") : t("btn.save")
-									}),
-									react_jsx_runtime.jsx("button", {
-										type: "button",
-										className: "ocgp-btn",
-										onClick: testConnection,
-										// an empty URL has nothing to test; the field is
-										// seeded from the saved config, so empty means
-										// the user cleared it
-										disabled: testing || baseURL.trim().length === 0,
-										children: testing ? t("btn.testing") : t("btn.test")
-									})
-								]
-							}),
-							react_jsx_runtime.jsx("div", {
-								className: "ocgp-hint",
-								children: t("conn.hint")
-							}),
-							connLine ? react_jsx_runtime.jsx("div", {
-								className: connLine.ok ? "ocgp-line ocgp-ok" : "ocgp-line ocgp-err",
-								"aria-live": "polite",
-								children: connLine.text
-							}) : null
-						]
-					}),
-
-					// ── OpenCode account sign-in ──
-					react_jsx_runtime.jsx("div", {
-						className: "ocgp-section",
-						children: [
-							react_jsx_runtime.jsx("div", { className: "ocgp-login-title", children: t("login.title") }),
 							react_jsx_runtime.jsx("div", { className: "ocgp-hint", children: t("login.desc") }),
 							loginPhase === "pending" ? react_jsx_runtime.jsx("div", {
 								className: "ocgp-pending",
@@ -1289,6 +1423,89 @@ window.__ModuleLoader__.load({
 						]
 					}),
 
+					// ── connection ──
+					react_jsx_runtime.jsx("div", {
+						className: "ocgp-section",
+						children: [
+							react_jsx_runtime.jsx("div", {
+								className: "ocgp-section-head",
+								children: react_jsx_runtime.jsx("h3", {
+									className: "ocgp-section-title",
+									children: t("section.connection")
+								})
+							}),
+							react_jsx_runtime.jsx("div", {
+								className: "ocgp-row",
+								children: react_jsx_runtime.jsx("label", {
+									className: "ocgp-field-group",
+									children: [
+										react_jsx_runtime.jsx("span", { className: "ocgp-label", children: t("field.baseUrl") }),
+										react_jsx_runtime.jsx("input", {
+											className: "ocgp-field",
+											type: "text",
+											value: baseURL,
+											placeholder: "https://opencode.ai/zen/go",
+											"aria-label": t("field.baseUrl"),
+											disabled: saving,
+											onChange: (event) => setBaseURL(event.target.value)
+										})
+									]
+								})
+							}),
+							!draftBaseOfficial && react_jsx_runtime.jsx("div", {
+								className: "ocgp-row",
+								children: react_jsx_runtime.jsx("label", {
+									className: "ocgp-field-group",
+									children: [
+										react_jsx_runtime.jsx("span", { className: "ocgp-label", children: t("key.label") }),
+										react_jsx_runtime.jsx("input", {
+											className: "ocgp-field",
+											type: "password",
+											value: apiKey,
+											autoComplete: "off",
+											spellCheck: false,
+											placeholder: legacyKeyConfigured ? t("key.placeholderSet") : t("key.placeholderNew"),
+											"aria-label": t("key.label"),
+											disabled: saving,
+											onChange: (event) => setApiKey(event.target.value)
+										})
+									]
+								})
+							}),
+							react_jsx_runtime.jsx("div", {
+								className: "ocgp-row",
+								children: [
+									react_jsx_runtime.jsx("button", {
+										type: "button",
+										className: "ocgp-btn ocgp-primary",
+										onClick: saveConnection,
+										disabled: saving || baseURL.trim().length === 0,
+										children: saving ? t("btn.saving") : t("btn.save")
+									}),
+									react_jsx_runtime.jsx("button", {
+										type: "button",
+										className: "ocgp-btn",
+										onClick: testConnection,
+										// an empty URL has nothing to test; the field is
+										// seeded from the saved config, so empty means
+										// the user cleared it
+										disabled: testing || baseURL.trim().length === 0,
+										children: testing ? t("btn.testing") : t("btn.test")
+									})
+								]
+							}),
+							react_jsx_runtime.jsx("div", {
+								className: "ocgp-hint",
+								children: t("conn.hint")
+							}),
+							connLine ? react_jsx_runtime.jsx("div", {
+								className: connLine.ok ? "ocgp-line ocgp-ok" : "ocgp-line ocgp-err",
+								"aria-live": "polite",
+								children: connLine.text
+							}) : null
+						]
+					}),
+
 					// ── plan usage (sidebar widget) ──
 					// A live switch, not a draft: flipping it hides/shows the sidebar
 					// widget at once and saves in the background. `false` is a hard
@@ -1296,12 +1513,20 @@ window.__ModuleLoader__.load({
 					react_jsx_runtime.jsx("div", {
 						className: "ocgp-section",
 						children: [
+							react_jsx_runtime.jsx("div", {
+								className: "ocgp-section-head",
+								children: react_jsx_runtime.jsx("h3", {
+									className: "ocgp-section-title",
+									children: t("section.usage")
+								})
+							}),
 							react_jsx_runtime.jsx("label", {
 								className: "ocgp-check",
 								children: [
 									react_jsx_runtime.jsx("input", {
 										type: "checkbox",
 										checked: showUsage,
+										disabled: settingUsage,
 										"aria-label": t("usage.enable"),
 										onChange: (event) => applyShowUsage(event.target.checked)
 									}),
@@ -1313,7 +1538,21 @@ window.__ModuleLoader__.load({
 								className: usageLine.ok ? "ocgp-line ocgp-ok" : "ocgp-line ocgp-err",
 								"aria-live": "polite",
 								children: usageLine.text
-							}) : null
+							}) : null,
+							react_jsx_runtime.jsx("div", {
+								className: "ocgp-row",
+								children: react_jsx_runtime.jsx("button", {
+									type: "button",
+									className: "ocgp-btn",
+									disabled: usageBusy || saving || settingUsage || !showUsage,
+									onClick: () => {
+										announceUsageRefresh();
+										void refreshUsage(true);
+									},
+									children: t("btn.refreshUsage")
+								})
+							}),
+							renderUsagePanel()
 						]
 					}),
 
@@ -1366,6 +1605,13 @@ window.__ModuleLoader__.load({
 						className: "ocgp-section",
 						children: [
 							react_jsx_runtime.jsx("div", {
+								className: "ocgp-section-head",
+								children: react_jsx_runtime.jsx("h3", {
+									className: "ocgp-section-title",
+									children: t("section.models")
+								})
+							}),
+							react_jsx_runtime.jsx("div", {
 								className: "ocgp-label",
 								children: info === null
 									? t("models.loading")
@@ -1390,7 +1636,7 @@ window.__ModuleLoader__.load({
 										type: "button",
 										className: "ocgp-btn",
 										onClick: reload,
-										disabled: fetching || applying,
+										disabled: fetching || applying || checking,
 										children: fetching ? t("btn.fetching") : t("btn.refetch")
 									}),
 									react_jsx_runtime.jsx("button", {
@@ -1411,8 +1657,9 @@ window.__ModuleLoader__.load({
 								]
 							}),
 							checkLine ? react_jsx_runtime.jsx("div", {
-								className: checkLine.ok ? "ocgp-line ocgp-ok" : "ocgp-line ocgp-err",
+								className: checkLine.ok ? "ocgp-line ocgp-ok" : checkLine.warn ? "ocgp-line ocgp-warn" : "ocgp-line ocgp-err",
 								"aria-live": "polite",
+								role: checkLine.ok || checkLine.warn ? "status" : "alert",
 								children: [
 									checkLine.text,
 									unavailable.length > 0 ? react_jsx_runtime.jsx("button", {
@@ -1444,6 +1691,7 @@ window.__ModuleLoader__.load({
 											react_jsx_runtime.jsx("button", {
 												type: "button",
 												key: value,
+												className: "ocgp-seg-btn",
 												"aria-pressed": scope === value,
 												onClick: () => setScope(value),
 												children: t(label)
@@ -1559,7 +1807,7 @@ window.__ModuleLoader__.load({
 											type: "button",
 											className: "ocgp-btn ocgp-primary",
 											onClick: apply,
-											disabled: applying || !dirty,
+											disabled: applying || !dirty || checking,
 											children: applying
 												? t("btn.applying")
 												: picked.size === 0 ? t("btn.disableAll") : t("btn.enable", { n: picked.size })
@@ -1609,13 +1857,6 @@ window.__ModuleLoader__.load({
 			const date = new Date(ms);
 			const pad = (value) => String(value).padStart(2, "0");
 			return (date.getMonth() + 1) + "/" + pad(date.getDate()) + " " + pad(date.getHours()) + ":" + pad(date.getMinutes());
-		}
-
-		/** Fill color by usage percent — themed alias tokens (light/dark safe). */
-		function usageFill(percent) {
-			if (percent >= 90) return "var(--dsw-alias-state-error-primary)";
-			if (percent >= 70) return "var(--dsw-alias-state-warning-primary,#c98a00)";
-			return "var(--dsw-alias-state-success-primary)";
 		}
 
 		const USAGE_WINDOW_LABELS = { rolling: "usage.rolling", weekly: "usage.weekly", monthly: "usage.monthly" };
@@ -1746,8 +1987,11 @@ window.__ModuleLoader__.load({
 				const railTitle = error !== null
 					? t("usage.error", { msg: error })
 					: monthlyPercent === null ? t("usage.railFallback") : t("usage.railTitle", { pct: Math.round(monthlyPercent) });
+				const railClass = error !== null || monthlyPercent === null
+					? "ocgp-uw-rail"
+					: monthlyPercent >= 90 ? "ocgp-uw-rail crit" : monthlyPercent >= 70 ? "ocgp-uw-rail warn" : "ocgp-uw-rail";
 				return react_jsx_runtime.jsx("div", {
-					className: "ocgp-uw-rail",
+					className: railClass,
 					title: railTitle,
 					"aria-label": railTitle,
 					children: error !== null || monthlyPercent === null ? t("usage.railFallback") : Math.round(monthlyPercent) + "%"
@@ -1774,7 +2018,7 @@ window.__ModuleLoader__.load({
 						react_jsx_runtime.jsx("div", {
 							className: "ocgp-uw-label",
 							children: [
-								react_jsx_runtime.jsx("b", { children: label }),
+								react_jsx_runtime.jsx("span", { children: label }),
 								react_jsx_runtime.jsx("b", { children: t("usage.pctUsed", { pct: pctRounded }) })
 							]
 						}),
@@ -1789,13 +2033,14 @@ window.__ModuleLoader__.load({
 									"aria-valuemax": 100,
 									"aria-valuenow": pctRounded,
 									children: react_jsx_runtime.jsx("div", {
-										className: "ocgp-uw-fill",
-										style: { width: percent.toFixed(1) + "%", background: usageFill(percent) }
+										className: percent >= 90 ? "ocgp-uw-fill crit" : percent >= 70 ? "ocgp-uw-fill warn" : "ocgp-uw-fill",
+										style: { width: percent.toFixed(1) + "%" }
 									})
 								}),
 								react_jsx_runtime.jsx("span", {
 									// the exact local reset instant stays one hover away; the
 									// visible line is a timezone-independent countdown
+									className: "ocgp-uw-when",
 									title: Number.isFinite(resetAt) ? t("usage.resetsAt", { date: fmtDate(resetAt) }) : undefined,
 									children: statusText
 								})
@@ -1809,10 +2054,13 @@ window.__ModuleLoader__.load({
 				react_jsx_runtime.jsx("div", {
 					className: "ocgp-uw-head",
 					children: [
-						react_jsx_runtime.jsx("b", { children: t("usage.head") }),
+						react_jsx_runtime.jsx("b", { className: "ocgp-uw-title", children: t("usage.head") }),
 						react_jsx_runtime.jsx("button", {
 							type: "button",
 							className: "ocgp-uw-refresh",
+							title: t("usage.refresh"),
+							"aria-label": t("usage.refresh"),
+							"aria-busy": loading,
 							disabled: loading,
 							onClick: () => {
 								// Refresh means "ask the gateway again", and the host
@@ -1832,11 +2080,12 @@ window.__ModuleLoader__.load({
 					className: "ocgp-uw-err",
 					title: errText,
 					"aria-live": "polite",
+					role: "alert",
 					children: errText
 				}));
 			} else if (data === null) {
 				children.push(react_jsx_runtime.jsx("div", {
-					className: "ocgp-uw-err",
+					className: "ocgp-uw-note",
 					children: t("usage.loading")
 				}));
 			}

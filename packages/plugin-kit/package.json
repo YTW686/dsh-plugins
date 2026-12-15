@@ -14,6 +14,7 @@
     "./catalog": "./lib/catalog.js",
     "./modelsdev": "./lib/modelsdev.js",
     "./testing": "./lib/testing.js",
+    "./client-theme": "./lib/client-theme.js",
     "./package.json": "./package.json"
   },
   "files": [

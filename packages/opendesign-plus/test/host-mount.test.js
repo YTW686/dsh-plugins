@@ -71,6 +71,7 @@ test("mount registers one route, the web surfaces and the live catalog", async (
 			}
 		},
 		llm: {
+			listConfigurableProviders: () => [],
 			registerAdapter: (list, adapter) => {
 				registrations.push({ list, adapter });
 				return { replace: () => {} };
@@ -89,6 +90,8 @@ test("mount registers one route, the web surfaces and the live catalog", async (
 			"/dsh-opendesign-plus/models-info",
 			"/dsh-opendesign-plus/models-apply",
 			"/dsh-opendesign-plus/models-refresh",
+			"/dsh-opendesign-plus/models-check",
+			"/dsh-opendesign-plus/remove-route",
 			"/dsh-opendesign-plus/config",
 			"/dsh-opendesign-plus/test",
 			"/dsh-opendesign-plus/usage",
@@ -132,9 +135,7 @@ test("mount registers one route, the web surfaces and the live catalog", async (
 		assert.equal(config.showUsage, false);
 		assert.equal(JSON.stringify(config).includes("sk-test"), false);
 
-		// `showUsage` hides only the settings-card usage block: the usage route
-		// still returns a quota object (here the not-signed-in error), so the
-		// sidebar footer widget keeps working with the switch off.
+		// `showUsage: false` is a hard off: no quota or reset-card read is made.
 		const usageHandler = routes.get("/dsh-opendesign-plus/usage");
 		let usageBody = "";
 		await usageHandler({ method: "GET", url: "/dsh-opendesign-plus/usage", headers: {} }, {
@@ -145,8 +146,23 @@ test("mount registers one route, the web surfaces and the live catalog", async (
 		});
 		const usage = JSON.parse(usageBody);
 		assert.equal(usage.ok, true);
-		assert.ok(usage.quota !== null && typeof usage.quota === "object", "quota must still be read for the sidebar widget");
-		assert.match(usage.quota.error, /not signed in/);
+		assert.equal(usage.disabled, true);
+		assert.equal(usage.showUsage, false);
+		assert.equal(usage.quota, null);
+		const cardsRes = { text: "", statusCode: 200, setHeader: () => {}, end(t) { this.text = t; } };
+		await routes.get("/dsh-opendesign-plus/reset-cards")({ method: "GET", url: "/dsh-opendesign-plus/reset-cards", headers: {} }, cardsRes);
+		const cards = JSON.parse(cardsRes.text);
+		assert.equal(cards.ok, true);
+		assert.equal(cards.disabled, true);
+		assert.equal(cards.count, 0);
+		const useRes = stubResponse();
+		await routes.get("/dsh-opendesign-plus/reset-cards/use")({
+			method: "POST",
+			headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
+			on(ev, fn) { if (ev === "data") fn(Buffer.from("{}")); if (ev === "end") fn(); }
+		}, useRes);
+		assert.equal(useRes.statusCode, 400);
+		assert.match(JSON.parse(useRes.text).error, /usage is disabled/);
 	} finally {
 		globalThis.fetch = realFetch;
 	}
@@ -209,6 +225,7 @@ test("logout route, force-refresh models-info, and chat commands", async () => {
 			register: (cmd) => { commands.set(cmd.name, cmd); }
 		},
 		llm: {
+			listConfigurableProviders: () => [],
 			registerAdapter: () => ({ replace: () => {} })
 		}
 	};
@@ -237,6 +254,15 @@ test("logout route, force-refresh models-info, and chat commands", async () => {
 		assert.equal(usageResult.kind, "success");
 		assert.match(usageResult.text, /90% left/);
 
+		// With the switch on, the card's usage route reads the account quota.
+		const onlineUsage = stubResponse();
+		await routes.get("/dsh-opendesign-plus/usage")({ method: "GET", url: "/dsh-opendesign-plus/usage?force=1", headers: {} }, onlineUsage);
+		const onlineBody = JSON.parse(onlineUsage.text);
+		assert.equal(onlineBody.ok, true);
+		assert.equal(onlineBody.disabled, undefined);
+		assert.equal(onlineBody.quota.ok, true);
+		assert.equal(onlineBody.quota.windows.length, 1);
+
 		// Logout rejects GET and clears credentials + account identity on POST + JSON
 		const badLogout = { text: "", statusCode: 200, setHeader: () => {}, end(t) { this.text = t; } };
 		await routes.get("/dsh-opendesign-plus/logout")({ method: "GET", headers: {} }, badLogout);
@@ -253,6 +279,245 @@ test("logout route, force-refresh models-info, and chat commands", async () => {
 		assert.equal(settingsData["dsh-opendesign-plus"].accountEmail, "");
 		assert.equal(settingsData["dsh-opendesign-plus"].workspaceId, "");
 		assert.equal(unsetRefs.length, 2);
+	} finally {
+		globalThis.fetch = realFetch;
+	}
+});
+
+function stubResponse() {
+	return { text: "", statusCode: 200, setHeader: () => {}, end(t) { this.text = t; } };
+}
+
+test("models-apply preserves surviving model overrides and offline configured entries", async () => {
+	const routes = new Map();
+	const settingsData = {
+		"dsh-opendesign-plus": {
+			showUsage: true,
+			defaultApi: "openai-completions",
+			modelSource: "selected",
+			models: [
+				{ id: "keep-anthropic", name: "Custom Name", api: "anthropic-messages", contextWindow: 123456 },
+				{ id: "drop-me", api: "openai-responses" },
+				{ id: "offline-keep", api: "openai-responses", maxTokens: 4321 }
+			]
+		}
+	};
+	globalThis.fetch = async (url) => {
+		const href = String(url);
+		if (href.endsWith("/models")) return { ok: true, status: 200, json: async () => GATEWAY_PAYLOAD };
+		if (href.includes("plans.json")) return { ok: true, status: 200, json: async () => PLANS_PAYLOAD };
+		throw new Error(`unexpected fetch ${href}`);
+	};
+	const ctx = {
+		settings: {
+			describe: () => [{ ns: "locale", value: { preference: "en" } }, { ns: "dsh-opendesign-plus", value: settingsData["dsh-opendesign-plus"] }],
+			configure: () => () => {},
+			register: (ns, Config) => ({ get: () => Config(settingsData[ns]) }),
+			get: (ns) => settingsData[ns],
+			update: async (ns, patch) => { settingsData[ns] = { ...(settingsData[ns] ?? {}), ...patch }; }
+		},
+		effect: (fn) => { fn(); },
+		get: (name) => name === "credentials" ? { resolve: async () => ({ value: "sk-test" }) } : undefined,
+		logger: { warn: () => {}, error: () => {}, info: () => {} },
+		webServer: { register: (route) => { routes.set(route.path, route.handler); }, tapIndex: () => {} },
+		llm: { listConfigurableProviders: () => [], registerAdapter: () => ({ replace: () => {} }) }
+	};
+	try {
+		apply(ctx, settingsData["dsh-opendesign-plus"]);
+		await new Promise((resolve) => setTimeout(resolve, 40));
+		const applyIds = async (ids) => {
+			const res = stubResponse();
+			await routes.get("/dsh-opendesign-plus/models-apply")({
+				method: "POST",
+				headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
+				on(ev, fn) { if (ev === "data") fn(Buffer.from(JSON.stringify({ ids }))); if (ev === "end") fn(); }
+			}, res);
+			return res;
+		};
+		const res = await applyIds(["keep-anthropic", "offline-keep"]);
+		assert.equal(res.statusCode, 200);
+		assert.deepEqual(JSON.parse(res.text).models, ["keep-anthropic", "offline-keep"]);
+		const models = settingsData["dsh-opendesign-plus"].models;
+		assert.deepEqual(models.map((model) => model.id), ["keep-anthropic", "offline-keep"]);
+		assert.equal(models[0].api, "anthropic-messages");
+		assert.equal(models[0].name, "Custom Name");
+		assert.equal(models[0].contextWindow, 123456);
+		assert.equal(models[1].api, "openai-responses");
+		assert.equal(models[1].maxTokens, 4321);
+		const rejected = await applyIds(["brand-new-not-listed"]);
+		assert.equal(rejected.statusCode, 400);
+		assert.match(JSON.parse(rejected.text).error, /gateway does not list: brand-new-not-listed/);
+	} finally {
+		globalThis.fetch = realFetch;
+	}
+});
+
+test("models-check probes each served model on its own OpenDesign wire", async () => {
+	const routes = new Map();
+	const requests = [];
+	const payload = {
+		data: [
+			{ id: "live-model", context_length: 1000, max_completion_tokens: 100 },
+			{ id: "retired-model", context_length: 1000, max_completion_tokens: 100 },
+			{ id: "blocked-model", context_length: 1000, max_completion_tokens: 100 },
+			{ id: "unknown-model", context_length: 1000, max_completion_tokens: 100 }
+		]
+	};
+	globalThis.fetch = async (url, init) => {
+		const href = String(url);
+		const method = init?.method ?? "GET";
+		requests.push({ href, method, headers: init?.headers ?? {} });
+		if (href.endsWith("/models")) return { ok: true, status: 200, json: async () => payload };
+		if (href.includes("plans.json")) return { ok: true, status: 200, json: async () => ({ models: [], plans: [] }) };
+		if (method === "POST") {
+			const model = JSON.parse(init.body).model;
+			const replies = {
+				"live-model": [400, { error: { message: "messages must not be empty" } }],
+				"retired-model": [400, { error: { message: "Model is unavailable." } }],
+				"blocked-model": [403, { error: { message: "region blocked" } }],
+				"unknown-model": [503, { error: { message: "gateway temporarily unavailable" } }]
+			};
+			const [status, body] = replies[model];
+			return { ok: false, status, text: async () => JSON.stringify(body) };
+		}
+		throw new Error(`unexpected fetch ${method} ${href}`);
+	};
+	const ctx = {
+		settings: { describe: () => [{ ns: "locale", value: { preference: "en" } }], configure: () => () => {} },
+		effect: (fn) => { fn(); },
+		get: (name) => name === "credentials" ? { resolve: async () => ({ value: "sk-test" }) } : undefined,
+		logger: { warn: () => {}, error: () => {}, info: () => {} },
+		webServer: { register: (route) => { routes.set(route.path, route.handler); }, tapIndex: () => {} },
+		llm: { listConfigurableProviders: () => [], registerAdapter: () => ({ replace: () => {} }) }
+	};
+	try {
+		apply(ctx, {
+			showUsage: true,
+			modelSource: "selected",
+			models: [
+				{ id: "live-model", api: "openai-completions" },
+				{ id: "retired-model", api: "anthropic-messages" },
+				{ id: "blocked-model", api: "openai-responses" },
+				{ id: "unknown-model", api: "openai-responses" }
+			]
+		});
+		await new Promise((resolve) => setTimeout(resolve, 40));
+		const res = stubResponse();
+		await routes.get("/dsh-opendesign-plus/models-check")({
+			method: "POST",
+			headers: { "sec-fetch-site": "same-origin", "content-type": "application/json" }
+		}, res);
+		assert.equal(res.statusCode, 200);
+		const body = JSON.parse(res.text);
+		assert.equal(body.ok, true);
+		assert.equal(body.checked, 4);
+		assert.deepEqual(body.unavailable, ["retired-model"]);
+		assert.deepEqual(body.blocked, ["blocked-model"]);
+		assert.deepEqual(body.unknown, ["unknown-model"]);
+		assert.deepEqual(body.checks.map((check) => [check.model, check.api, check.availability]), [
+			["live-model", "openai-completions", "available"],
+			["retired-model", "anthropic-messages", "unavailable"],
+			["blocked-model", "openai-responses", "blocked"],
+			["unknown-model", "openai-responses", "unknown"]
+		]);
+		const probes = requests.filter((request) => request.method === "POST");
+		assert.deepEqual([...new Set(probes.map((request) => request.href))].sort(), [
+			"https://amr-link.open-design.ai/v1/chat/completions",
+			"https://amr-link.open-design.ai/v1/messages",
+			"https://amr-link.open-design.ai/v1/responses"
+		]);
+		const anthropic = probes.find((request) => request.href.endsWith("/v1/messages"));
+		assert.equal(anthropic.headers.authorization, "Bearer sk-test");
+		assert.equal(anthropic.headers["anthropic-version"], "2023-06-01");
+	} finally {
+		globalThis.fetch = realFetch;
+	}
+});
+
+test("duplicate OpenDesign routes are surfaced and removable without touching siblings", async () => {
+	const routes = new Map();
+	const replaced = [];
+	const warnings = [];
+	let defaultSelection;
+	const userSections = {
+		"llm-pi-ai": {
+			providers: {
+				opendesign: { baseURL: "https://amr-link.open-design.ai/v1", models: [{ id: "a" }, { id: "b" }] },
+				"open-design-anthropic": {},
+				xhs: { apiKeyEnv: "XHS_KEY" }
+			}
+		}
+	};
+	const configurable = [
+		{ provider: "opendesign", displayName: "OpenDesign", settingsNs: "llm-pi-ai", settingsPath: ["providers", "opendesign"] },
+		{ provider: "open-design-anthropic", displayName: "OpenDesign Anthropic", settingsNs: "llm-pi-ai", settingsPath: ["providers", "open-design-anthropic"] },
+		{ provider: "xhs", displayName: "XHS", settingsNs: "llm-pi-ai", settingsPath: ["providers", "xhs"] }
+	];
+	globalThis.fetch = async (url) => {
+		const href = String(url);
+		if (href.endsWith("/models")) return { ok: true, status: 200, json: async () => GATEWAY_PAYLOAD };
+		if (href.includes("plans.json")) return { ok: true, status: 200, json: async () => PLANS_PAYLOAD };
+		throw new Error(`unexpected fetch ${href}`);
+	};
+	const ctx = {
+		settings: {
+			describe: () => [
+				{ ns: "locale", value: { preference: "en" } },
+				{ ns: "llm-pi-ai", value: structuredClone(userSections["llm-pi-ai"]), user: structuredClone(userSections["llm-pi-ai"]), revision: 7 }
+			],
+			get: (ns) => ns === "llm-pi-ai" ? structuredClone(userSections["llm-pi-ai"]) : ns === "locale" ? { preference: "en" } : ns === "agent-default-model" ? defaultSelection : undefined,
+			configure: () => () => {},
+			replace: async (ns, section, revision) => {
+				replaced.push({ ns, section: structuredClone(section), revision });
+				userSections[ns] = structuredClone(section);
+			}
+		},
+		effect: (fn) => { fn(); },
+		get: (name) => name === "credentials" ? { resolve: async () => ({ value: "sk-test" }) } : undefined,
+		logger: { warn: (line) => { warnings.push(String(line)); }, error: () => {}, info: () => {} },
+		webServer: { register: (route) => { routes.set(route.path, route.handler); }, tapIndex: () => {} },
+		llm: { listConfigurableProviders: () => configurable, registerAdapter: () => ({ replace: () => {} }) }
+	};
+	try {
+		apply(ctx, { showUsage: true });
+		await new Promise((resolve) => setTimeout(resolve, 40));
+		assert.ok(warnings.some((line) => line.includes("also configured on") && line.includes('"opendesign"')));
+		const infoRes = stubResponse();
+		await routes.get("/dsh-opendesign-plus/models-info")({ method: "GET", url: "/dsh-opendesign-plus/models-info", headers: {} }, infoRes);
+		const info = JSON.parse(infoRes.text);
+		assert.equal(info.ok, true);
+		assert.deepEqual(info.conflicts.map((entry) => entry.provider), ["opendesign", "open-design-anthropic"]);
+		const first = info.conflicts[0];
+		assert.equal(first.settingsNs, "llm-pi-ai");
+		assert.deepEqual(first.settingsPath, ["providers", "opendesign"]);
+		assert.equal(first.modelCount, 2);
+		assert.equal(first.removable, true);
+		assert.equal(info.conflicts[1].modelCount, null);
+
+		const remove = async (body) => {
+			const res = stubResponse();
+			await routes.get("/dsh-opendesign-plus/remove-route")({
+				method: "POST",
+				headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
+				on(ev, fn) { if (ev === "data") fn(Buffer.from(JSON.stringify(body))); if (ev === "end") fn(); }
+			}, res);
+			return res;
+		};
+		const removed = await remove({ settingsNs: "llm-pi-ai", settingsPath: ["providers", "opendesign"] });
+		assert.equal(removed.statusCode, 200);
+		const removedBody = JSON.parse(removed.text);
+		assert.equal(removedBody.ok, true);
+		assert.deepEqual(removedBody.remaining.map((entry) => entry.provider), ["open-design-anthropic"]);
+		assert.equal(replaced.length, 1);
+		assert.deepEqual(replaced[0].section.providers.xhs, { apiKeyEnv: "XHS_KEY" });
+		assert.equal(replaced[0].section.providers.opendesign, undefined);
+		assert.equal(replaced[0].revision, 7);
+
+		defaultSelection = { provider: "open-design-anthropic", model: "a" };
+		const refused = await remove({ settingsNs: "llm-pi-ai", settingsPath: ["providers", "open-design-anthropic"] });
+		assert.equal(refused.statusCode, 400);
+		assert.match(JSON.parse(refused.text).error, /default model still uses route "open-design-anthropic"/);
+		assert.equal(replaced.length, 1, "refused removal must not write settings");
 	} finally {
 		globalThis.fetch = realFetch;
 	}

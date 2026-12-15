@@ -1118,7 +1118,9 @@ test("models-check probes every enabled model and separates retired from blocked
 			// advertised, but the provider has retired it
 			"union-alpha": { status: 400, body: { error: { message: "Error from provider (Console Go): Upstream request failed: Model is unavailable." } } },
 			// alive but this account may not use it
-			"muse-spark-1.3-contributor": { status: 403, body: { type: "error", error: { type: "DataPolicyError", message: "requires explicit opt in: https://x/go" } } }
+			"muse-spark-1.3-contributor": { status: 403, body: { type: "error", error: { type: "DataPolicyError", message: "requires explicit opt in: https://x/go" } } },
+			// transient upstream failure: availability cannot be decided
+			"broken-model": { status: 503, body: { error: { message: "upstream unavailable" } } }
 		};
 		const hit = byModel[model] ?? { status: 400, body: { error: { message: "messages must not be empty" } } };
 		return { ok: false, status: hit.status, headers: new Map(), async text() { return JSON.stringify(hit.body); } };
@@ -1128,19 +1130,22 @@ test("models-check probes every enabled model and separates retired from blocked
 		models: [
 			{ id: "glm-5.3-flash", api: "openai-completions" },
 			{ id: "union-alpha", api: "anthropic-messages" },
-			{ id: "muse-spark-1.3-contributor", api: "openai-responses" }
+			{ id: "muse-spark-1.3-contributor", api: "openai-responses" },
+			{ id: "broken-model", api: "openai-completions" }
 		]
 	});
 	const res = await mutationRoute(routes, "/dsh-opencode-go-plus/models-check", {});
 	const body = JSON.parse(res.body);
 	assert.equal(body.ok, true);
-	assert.equal(body.checked, 3, "every enabled model is probed, not one per wire");
+	assert.equal(body.checked, 4, "every enabled model is probed, not one per wire");
 	assert.deepEqual(body.unavailable, ["union-alpha"]);
 	assert.deepEqual(body.blocked, ["muse-spark-1.3-contributor"]);
+	assert.deepEqual(body.unknown, ["broken-model"]);
 	const byId = new Map(body.checks.map((check) => [check.model, check.availability]));
 	assert.equal(byId.get("glm-5.3-flash"), "available", "a validation refusal means the model answered");
 	assert.equal(byId.get("union-alpha"), "unavailable");
 	assert.equal(byId.get("muse-spark-1.3-contributor"), "blocked");
+	assert.equal(byId.get("broken-model"), "unknown");
 	// a retired model must never be reported as merely blocked, or the card
 	// would invite the user to fix a policy that is not the problem
 	assert.equal(body.blocked.includes("union-alpha"), false);
@@ -1383,8 +1388,15 @@ async function mountCardWithCandidates(data) {
 			return {
 				ok: true, ms: 30, checked: 2,
 				unavailable: data.unavailable ?? [],
-				blocked: [],
+				blocked: data.blocked ?? [],
+				unknown: data.unknown ?? [],
 				checks: []
+			};
+		}
+		if (url.endsWith("/usage")) {
+			return data.usage ?? {
+				ok: true,
+				windows: [{ id: "rolling", label: "rolling", percent: 12, status: "ok", resetsAt: new Date(Date.now() + 3600000).toISOString() }]
 			};
 		}
 		return { ok: false, error: `unexpected ${url}` };
@@ -1420,7 +1432,10 @@ async function mountCardWithCandidates(data) {
 		card.slots = slots;
 		// the removal POST fires after this helper returns, so the caller
 		// restores the mock itself via card.restoreFetch() once done asserting
-		card.restoreFetch = () => { globalThis.fetch = previousFetch; };
+		card.restoreFetch = () => {
+			globalThis.fetch = previousFetch;
+			card.unmount();
+		};
 		return card;
 	} catch (error) {
 		globalThis.fetch = previousFetch;
@@ -1773,12 +1788,50 @@ test("the card renders with the connection, account sign-in and model controls",
 	assert.deepEqual(inputs, ["Gateway URL", "Show plan usage in the sidebar"]);
 	assert.equal(inputs.includes("API key"), false, "the card no longer asks for a manually managed API key");
 	// the apply button only appears once candidates are fetched
-	assert.deepEqual(buttons, ["Save", "Test connection", "Sign in to OpenCode", "Refresh list", "Check model availability"]);
+	// The unified card order is Account → Connection → Usage → Models.
+	assert.deepEqual(buttons, ["Sign in to OpenCode", "Save", "Test connection", "Refresh usage", "Refresh list", "Check model availability"]);
 	// and the line that answers "must I save before testing?"
 	const hints = findAll(tree, (node) => typeof node.props?.children === "string"
 		&& node.props.children.includes("saved or not"));
 	assert.equal(hints.length, 1, "the Save/Test hint must be rendered");
 	assert.ok(findAll(tree, (node) => node.props?.children === "OpenCode account sign-in").length > 0, "the sign-in section must be rendered");
+	const sectionTitles = findAll(tree, (node) => node.type === "h3" && node.props?.className === "ocgp-section-title")
+		.map((node) => node.props.children);
+	assert.deepEqual(sectionTitles, ["OpenCode account sign-in", "Connection", "Usage and quota", "Models"]);
+});
+
+test("the card renders inline quota rows and refreshes usage", async () => {
+	const card = await mountCardWithCandidates({
+		candidates: CANDIDATES,
+		configured: ["glm-5.3-flash"],
+		usage: {
+			ok: true,
+			windows: [
+				{ id: "rolling", label: "rolling", percent: 12, status: "ok", resetsAt: new Date(Date.now() + 3600000).toISOString() },
+				{ id: "weekly", label: "weekly", percent: 4, status: "ok", resetsAt: new Date(Date.now() + 86400000).toISOString() }
+			]
+		}
+	});
+	try {
+		const progress = findAll(card.tree, (node) => node.props?.role === "progressbar");
+		assert.equal(progress.length, 2);
+		const labels = findAll(card.tree, (node) => node.type === "span" && typeof node.props?.children === "string")
+			.map((node) => node.props.children);
+		assert.ok(labels.includes("Rolling (5h)"));
+		assert.ok(labels.includes("12% used"));
+		assert.ok(labels.includes("Weekly"));
+		assert.ok(labels.includes("4% used"));
+		card.calls.length = 0;
+		const refresh = buttonByLabel(card.tree, "Refresh usage");
+		assert.ok(refresh, "Refresh usage button is missing");
+		refresh.props.onClick();
+		await settle();
+		const usageCall = card.calls.find((call) => call.url.endsWith("/usage"));
+		assert.ok(usageCall, "Refresh usage must call the usage route");
+		assert.equal(usageCall.method, "POST");
+	} finally {
+		card.restoreFetch();
+	}
 });
 
 test("the card warns about an enabled model the catalog dropped", async () => {
@@ -1886,6 +1939,52 @@ test("the card removes a retired model and writes exactly the reduced set", asyn
 		// the commit control is present whenever the list is, which is precisely
 		// why removal no longer has to hand the user off to it
 		assert.ok(buttonByLabel(card.tree, "Enable selected (1)"), "the list stays editable");
+	} finally {
+		card.restoreFetch();
+	}
+});
+
+test("unknown availability is reported as unverified instead of all available", async () => {
+	const card = await mountCardWithCandidates({
+		candidates: CANDIDATES,
+		configured: ["glm-5.3-flash"],
+		unknown: ["glm-5.3-flash"]
+	});
+	try {
+		buttonByLabel(card.tree, "Check model availability").props.onClick();
+		await settle();
+		const text = findAll(card.tree, (node) => [].concat(node.props?.children ?? []).some((child) => typeof child === "string"))
+			.map((node) => [].concat(node.props.children).filter((child) => typeof child === "string").join(" "))
+			.join(" | ");
+		assert.match(text, /Could not verify these models/);
+		assert.match(text, /glm-5\.3-flash/);
+		assert.doesNotMatch(text, /all available/);
+		assert.equal(buttonByLabel(card.tree, "Remove these models and save"), undefined);
+		const errors = findAll(card.tree, (node) => typeof node.props?.className === "string" && node.props.className === "ocgp-line ocgp-err");
+		assert.ok(errors.length > 0);
+	} finally {
+		card.restoreFetch();
+	}
+});
+
+test("policy-restricted models are reported as restricted, not all available", async () => {
+	const card = await mountCardWithCandidates({
+		candidates: CANDIDATES,
+		configured: ["glm-5.3-flash"],
+		blocked: ["glm-5.3-flash"]
+	});
+	try {
+		buttonByLabel(card.tree, "Check model availability").props.onClick();
+		await settle();
+		const text = findAll(card.tree, (node) => [].concat(node.props?.children ?? []).some((child) => typeof child === "string"))
+			.map((node) => [].concat(node.props.children).filter((child) => typeof child === "string").join(" "))
+			.join(" | ");
+		assert.match(text, /restricted by policy or region/);
+		assert.match(text, /glm-5\.3-flash/);
+		assert.doesNotMatch(text, /all available/);
+		assert.equal(buttonByLabel(card.tree, "Remove these models and save"), undefined);
+		const warnings = findAll(card.tree, (node) => typeof node.props?.className === "string" && node.props.className === "ocgp-line ocgp-warn");
+		assert.ok(warnings.length > 0);
 	} finally {
 		card.restoreFetch();
 	}
@@ -2303,11 +2402,11 @@ test("the sidebar widget draws one row per window with a countdown", async () =>
 		assert.equal(hovers.length, 1, "only the window with a reset schedules a countdown");
 		assert.match(hovers[0].props.children, /resets in/);
 		assert.match(hovers[0].props.title, /resets 8\/21/);
-		// three bars, colored through themed aliases
+		// three bars, colored through the shared generated theme classes
 		const fills = findAll(pair.widget.tree, (node) => node.props?.className === "ocgp-uw-fill");
 		assert.equal(fills.length, 3);
 		assert.equal(fills[2].props.style.width, "22.0%");
-		assert.match(fills[2].props.style.background, /state-success/);
+		assert.equal(fills[2].props.style.background, undefined);
 	} finally {
 		pair.dispose();
 	}
@@ -2320,6 +2419,24 @@ test("a collapsed sidebar shows the monthly percentage as a compact badge", asyn
 		assert.ok(rail, "the collapsed widget renders the percent badge");
 		assert.equal(rail.props.children, "22%", "the monthly window is what the badge reports");
 		assert.match(rail.props.title, /OpenCode GO monthly 22%/);
+	} finally {
+		pair.dispose();
+	}
+});
+
+test("high usage applies the shared warning and critical fill classes", async () => {
+	const pair = await mountUsagePair({
+		windows: [
+			{ id: "rolling", label: "rolling", percent: 72, status: "ok", resetsAt: null },
+			{ id: "monthly", label: "monthly", percent: 95, status: "ok", resetsAt: null }
+		]
+	});
+	try {
+		const classes = findAll(pair.widget.tree, (node) => typeof node.props?.className === "string" && node.props.className.startsWith("ocgp-uw-fill"))
+			.map((node) => node.props.className);
+		assert.deepEqual(classes, ["ocgp-uw-fill warn", "ocgp-uw-fill crit"]);
+		const fills = findAll(pair.widget.tree, (node) => typeof node.props?.className === "string" && node.props.className.startsWith("ocgp-uw-fill"));
+		for (const fill of fills) assert.equal(fill.props.style.background, undefined);
 	} finally {
 		pair.dispose();
 	}

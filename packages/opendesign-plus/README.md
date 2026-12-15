@@ -16,6 +16,8 @@ A standalone **OpenDesign** (Go subscription) LLM provider plugin for **DeepSeek
 - **Browser device sign-in & sign-out**: Authenticates via OpenDesign device authorization, stores both control and runtime keys in DSH credentials, and supports one-click **Sign out** revocation cleanup.
 - **Live catalog & three wire protocols**: Fetches models, context limits, modalities, and pricing tiers directly; supports Chat Completions (default), Responses, and Anthropic Messages per model.
 - **Sidebar quota & reset cards**: Displays rolling credit windows (`5 hours` / `7 days`) in both expanded mode and collapsed rail, lets you spend a reset card inline with confirmation, and stays synced with the settings card switch.
+- **Model availability check**: Probes every enabled model and offers one-click removal of models the gateway still lists but the provider no longer serves.
+- **Duplicate-route cleanup**: Detects duplicate OpenDesign routes in other configurations (`opendesign*` / `open-design*`) and removes them from the card while protecting routes still used by the default model.
 - **Chat commands**: Includes `/opendesign-plus-usage` and `/opendesign-plus-refresh`.
 
 ## Installation

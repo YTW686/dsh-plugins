@@ -129,3 +129,64 @@ test("collapsed sidebar rail handles null usage percent without showing 0%, and 
 	assert.equal(rail.props["aria-label"], "Command Code");
 	assert.equal(rail.props.children, "CC");
 });
+
+test("the card follows the shared Account → Connection → Usage → Models layout", () => {
+	const react = makeReact();
+	const { registrations } = mount(react);
+	const Card = registrations.find((entry) => entry.options.name === "plugins.bundle.config").component;
+	const tree = react.render(Card, {});
+	const titles = [];
+	const walk = (node) => {
+		if (node === null || node === undefined || typeof node !== "object") return;
+		if (Array.isArray(node)) { for (const child of node) walk(child); return; }
+		const className = node.props?.className;
+		if (node.type === "h3" && typeof className === "string" && className.split(" ").includes("ccgp-section-title")) {
+			titles.push(node.props.children);
+		}
+		walk(node.props?.children);
+	};
+	walk(tree);
+	assert.deepEqual(titles, [
+		"Account sign-in (Command Code Studio)",
+		"Connection",
+		"Usage and quota",
+		"Models"
+	]);
+});
+
+test("the card renders inline quota rows and the shared usage refresh control", () => {
+	const react = makeReact({
+		30: true,
+		33: {
+			ok: true,
+			plan: { name: "Go", daysLeft: 5, currentPeriodEnd: Date.now() + 86400000 },
+			credits: { hasCredits: true, usagePercent: 42 },
+			windows: [{ id: "fiveHour", label: "5h", percent: 30, resetAt: Date.now() + 3600000 }]
+		}
+	});
+	const { registrations } = mount(react);
+	const Card = registrations.find((entry) => entry.options.name === "plugins.bundle.config").component;
+	const tree = react.render(Card, {});
+	const classes = [];
+	const strings = [];
+	const progress = [];
+	const walk = (node) => {
+		if (node === null || node === undefined || typeof node !== "object") return;
+		if (Array.isArray(node)) { for (const child of node) walk(child); return; }
+		if (typeof node.props?.className === "string") classes.push(node.props.className);
+		if (node.props?.role === "progressbar") progress.push(node);
+		if (typeof node.props?.children === "string") strings.push(node.props.children);
+		walk(node.props?.children);
+	};
+	walk(tree);
+	assert.ok(classes.includes("ccgp-usage"));
+	assert.equal(classes.filter((name) => name === "ccgp-window").length, 2);
+	assert.equal(progress.length, 2);
+	const text = strings.join(" | ");
+	assert.match(text, /Go · 5d left/);
+	assert.match(text, /Monthly/);
+	assert.match(text, /42% used/);
+	assert.match(text, /5-hour window/);
+	assert.match(text, /30% used/);
+	assert.match(text, /Refresh usage/);
+});

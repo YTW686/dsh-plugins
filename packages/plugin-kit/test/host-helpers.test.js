@@ -111,3 +111,23 @@ test("findConflictingRoutes, reportConflicts, and removeConflictingRoute coordin
 	});
 	assert.equal(res.remaining.length, 0);
 });
+
+test("findConflictingRoutes accepts provider aliases", () => {
+	const ctx = {
+		llm: {
+			listConfigurableProviders: () => [
+				{ provider: "opendesign", settingsNs: "llm-pi-ai", settingsPath: ["providers", "opendesign"] },
+				{ provider: "open-design-anthropic", settingsNs: "llm-pi-ai", settingsPath: ["providers", "open-design-anthropic"] },
+				{ provider: "opendesign-plus", settingsNs: "llm-pi-ai", settingsPath: ["providers", "opendesign-plus"] },
+				{ provider: "unrelated", settingsNs: "llm-pi-ai", settingsPath: ["providers", "unrelated"] }
+			]
+		},
+		settings: {
+			get: (ns) => ns === "llm-pi-ai"
+				? { providers: { opendesign: {}, "open-design-anthropic": {}, "opendesign-plus": {}, unrelated: {} } }
+				: undefined
+		}
+	};
+	const found = findConflictingRoutes(ctx, { ns: "dsh-opendesign-plus", servicePrefixes: ["opendesign", "open-design"] });
+	assert.deepEqual(found.map((entry) => entry.provider), ["opendesign", "open-design-anthropic", "opendesign-plus"]);
+});

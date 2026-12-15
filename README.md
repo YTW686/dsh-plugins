@@ -35,7 +35,7 @@ Restart DSH after installation so the plugin bundle and sidebar widget load.
 
 | Directory | npm Package | Purpose |
 | --- | --- | --- |
-| `packages/plugin-kit` | [`@yumusb/dsh-plugin-kit`](https://www.npmjs.com/package/@yumusb/dsh-plugin-kit) | Shared DSH host compat layer, `config-schema`, `catalog`, `modelsdev`, `adapter-helpers`, `pi-wire`, `host-helpers`, and `testing` |
+| `packages/plugin-kit` | [`@yumusb/dsh-plugin-kit`](https://www.npmjs.com/package/@yumusb/dsh-plugin-kit) | Shared DSH host compat layer, `config-schema`, `catalog`, `modelsdev`, `adapter-helpers`, `pi-wire`, `host-helpers`, the settings-card and sidebar-widget theme, and `testing` |
 | `packages/commandcode-plus` | [`dsh-commandcode-plus`](https://www.npmjs.com/package/dsh-commandcode-plus) | Standalone Command Code adapter |
 | `packages/opencode-go-plus` | [`dsh-opencode-go-plus`](https://www.npmjs.com/package/dsh-opencode-go-plus) | Standalone OpenCode GO adapter |
 | `packages/opendesign-plus` | [`dsh-opendesign-plus`](https://www.npmjs.com/package/dsh-opendesign-plus) | Standalone OpenDesign adapter |
@@ -51,9 +51,13 @@ pnpm test
 
 # Verify npm tarballs (rewritten workspace:* deps + required bundle/locale/assets files)
 pnpm pack:check
+
+# Refresh the embedded settings-card and sidebar-widget CSS in all three client bundles
+pnpm sync:ui
 ```
 
 - When DSH changes a host interface, fix the shim once in `packages/plugin-kit` and run `pnpm test` across all plugins.
+- All three plugin settings cards share one layout contract (Account → Connection → Usage → Models) and one stylesheet source in `packages/plugin-kit/lib/client-theme.js`; the sidebar usage widgets share a second generated layout from the same file. Edit it there and run `pnpm sync:ui` instead of changing generated CSS in a client bundle.
 - Release management uses Changesets (`pnpm changeset`) and GitHub Actions OIDC Trusted Publishing (`release.yml`). See [docs/RELEASE.md](https://github.com/yumusb/dsh-plugins/blob/main/docs/RELEASE.md).
 
 ## License

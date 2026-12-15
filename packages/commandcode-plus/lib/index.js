@@ -683,6 +683,8 @@ export function apply(ctx, rawConfig = {}) {
 	// left open cannot hammer the upstream.
 	/** @type {Map<string, { at: number, value: any }>} */
 	const usageCache = new Map();
+	/** @type {Map<string, Promise<any>>} */
+	const usageInflight = new Map();
 	const USAGE_CACHE_MS = 60000;
 
 	// ── Command Code Studio browser sign-in (`cmd login` loopback callback) ─
@@ -861,12 +863,20 @@ export function apply(ctx, rawConfig = {}) {
 					res.end(JSON.stringify({ ...hit.value, cached: true, fetchedAt: new Date(hit.at).toISOString() }));
 					return;
 				}
-				const value = await fetchUsage({ baseURL: config.baseURL, apiKey: key, timeoutMs: config.timeoutMs });
-				if (value.ok === true) {
-					usageCache.set(cacheKey, { at: Date.now(), value });
-				} else {
-					res.statusCode = 502;
+				let pending = usageInflight.get(cacheKey);
+				if (pending === undefined) {
+					pending = fetchUsage({ baseURL: config.baseURL, apiKey: key, timeoutMs: config.timeoutMs })
+						.then((value) => {
+							if (value.ok === true) usageCache.set(cacheKey, { at: Date.now(), value });
+							return value;
+						})
+						.finally(() => {
+							if (usageInflight.get(cacheKey) === pending) usageInflight.delete(cacheKey);
+						});
+					usageInflight.set(cacheKey, pending);
 				}
+				const value = await pending;
+				if (value.ok !== true) res.statusCode = 502;
 				res.end(JSON.stringify({ ...value, cached: false, fetchedAt: new Date().toISOString() }));
 			} catch (error) {
 				res.statusCode = 502;
@@ -1114,6 +1124,7 @@ export function apply(ctx, rawConfig = {}) {
 					// by the provider
 					unavailable: checks.filter((check) => check.availability === "unavailable").map((check) => check.model),
 					blocked: checks.filter((check) => check.availability === "blocked").map((check) => check.model),
+					unknown: checks.filter((check) => check.availability === "unknown").map((check) => check.model),
 					checks
 				}));
 			} catch (error) {

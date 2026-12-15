@@ -730,6 +730,8 @@ export function apply(ctx, rawConfig = {}) {
 	let usageCache = null;
 	/** How long one quota read is reused (the widget itself polls once a minute). */
 	const USAGE_CACHE_MS = 60000;
+	/** @type {{ cacheKey: string, promise: Promise<any> }|null} */
+	let usageInflight = null;
 
 	// Everything the card needs in one payload: the served set, the gateway's
 	// full live list as editable candidates, staleness, and conflicts.
@@ -952,8 +954,19 @@ export function apply(ctx, rawConfig = {}) {
 					res.end(JSON.stringify({ ...hit.value, cached: true, fetchedAt: new Date(hit.at).toISOString() }));
 					return;
 				}
-				const value = await readPlanUsage(auth, config);
-				usageCache = { at: Date.now(), cacheKey, value };
+				let pending = usageInflight !== null && usageInflight.cacheKey === cacheKey ? usageInflight.promise : null;
+				if (pending === null) {
+					pending = readPlanUsage(auth, config)
+						.then((value) => {
+							usageCache = { at: Date.now(), cacheKey, value };
+							return value;
+						})
+						.finally(() => {
+							if (usageInflight !== null && usageInflight.promise === pending) usageInflight = null;
+						});
+					usageInflight = { cacheKey, promise: pending };
+				}
+				const value = await pending;
 				res.end(JSON.stringify({ ...value, cached: false, fetchedAt: new Date().toISOString() }));
 			} catch (error) {
 				// A rejected key or a plan problem keeps its own HTTP status so the
@@ -1159,6 +1172,7 @@ export function apply(ctx, rawConfig = {}) {
 					// by the provider
 					unavailable: checks.filter((check) => check.availability === "unavailable").map((check) => check.model),
 					blocked: checks.filter((check) => check.availability === "blocked").map((check) => check.model),
+					unknown: checks.filter((check) => check.availability === "unknown").map((check) => check.model),
 					checks
 				}));
 			} catch (error) {

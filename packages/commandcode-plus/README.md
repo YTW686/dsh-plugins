@@ -42,8 +42,9 @@ When **Show plan usage in the sidebar** is enabled:
 
 - **Expanded sidebar**: Displays usage bars (`Rolling`, `7-day` / `Weekly`, `Monthly`) with reset countdowns, hovered local reset timestamps, and a manual **Refresh** button.
 - **Collapsed sidebar rail**: Shows a compact monthly percentage badge (or `CC` before load / on error) with full breakdown in its tooltip.
+- **Settings card**: Shows the same monthly and rolling-window progress preview inline with a **Refresh usage** button; turning the switch off hides both the card preview and the sidebar widget.
 - **Chat command**: Run `/commandcode-plus-usage` in any conversation to print your current quota windows, or `/commandcode-plus-refresh` to sync the full live model list.
-- **Privacy & caching**: Credentials stay in DSH `credentials`; quota responses are cached 60 s host-side (`GET` hits cache, Refresh button `POST` forces a fresh read). Turning the switch off hides the widget immediately and stops all background polling.
+- **Privacy & caching**: Credentials stay in DSH `credentials`; quota responses are cached 60 s host-side (plain `GET` hits cache; a forced refresh via `?force=1` or `POST` bypasses it). Turning the switch off hides the widget immediately and stops all background polling.
 
 ## Configuration
 

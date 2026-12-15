@@ -424,14 +424,17 @@ export function createAdapterRegistrar(ctx, { ns, resolved, adapter, onAfterChan
  * @param {any} ctx
  * @param {object} opts
  * @param {string} opts.ns - this plugin's own settings namespace.
- * @param {string} opts.servicePrefix - provider id prefix to match (e.g. `"commandcode"` or `"opencode-go"`).
+ * @param {string} [opts.servicePrefix] - provider id prefix to match (e.g. `"commandcode"` or `"opencode-go"`).
+ * @param {readonly string[]} [opts.servicePrefixes] - additional accepted provider id prefixes (for vendors known under aliases).
  */
-export function findConflictingRoutes(ctx, { ns, servicePrefix }) {
+export function findConflictingRoutes(ctx, { ns, servicePrefix, servicePrefixes }) {
+	const prefixes = Array.isArray(servicePrefixes) ? [...servicePrefixes] : [];
+	if (typeof servicePrefix === "string" && servicePrefix.length > 0) prefixes.push(servicePrefix);
 	const conflicts = [];
 	for (const entry of ctx.llm.listConfigurableProviders()) {
 		if (entry.settingsNs === ns) continue;
 		const provider = String(entry.provider ?? "");
-		if (provider !== servicePrefix && !provider.startsWith(`${servicePrefix}-`)) continue;
+		if (!prefixes.some((prefix) => provider === prefix || provider.startsWith(`${prefix}-`))) continue;
 		const section = settingsValue(ctx, entry.settingsNs);
 		if (section === undefined || section === null) continue;
 		let profile = section;
@@ -458,14 +461,15 @@ export function findConflictingRoutes(ctx, { ns, servicePrefix }) {
  * @param {any} ctx
  * @param {object} opts
  * @param {string} opts.ns
- * @param {string} opts.servicePrefix
+ * @param {string} [opts.servicePrefix]
+ * @param {readonly string[]} [opts.servicePrefixes]
  * @param {string} opts.serviceLabel
  */
-export function createConflictReporter(ctx, { ns, servicePrefix, serviceLabel }) {
+export function createConflictReporter(ctx, { ns, servicePrefix, servicePrefixes, serviceLabel }) {
 	let lastSummary = "";
 	return () => {
 		try {
-			const conflicts = findConflictingRoutes(ctx, { ns, servicePrefix });
+			const conflicts = findConflictingRoutes(ctx, { ns, servicePrefix, servicePrefixes });
 			const summary = conflicts.map((entry) => entry.provider).sort().join(",");
 			if (summary === lastSummary) return;
 			lastSummary = summary;
@@ -497,20 +501,21 @@ export function defaultModelProvider(ctx) {
  * @param {any} ctx
  * @param {object} opts
  * @param {string} opts.ns
- * @param {string} opts.servicePrefix
+ * @param {string} [opts.servicePrefix]
+ * @param {readonly string[]} [opts.servicePrefixes]
  * @param {string} opts.serviceLabel
  * @param {string} opts.ownRoute
  * @param {string} opts.settingsNs
  * @param {string[]} opts.settingsPath
  */
-export async function removeConflictingRoute(ctx, { ns, servicePrefix, serviceLabel, ownRoute, settingsNs, settingsPath }) {
+export async function removeConflictingRoute(ctx, { ns, servicePrefix, servicePrefixes, serviceLabel, ownRoute, settingsNs, settingsPath }) {
 	if (settingsNs.length === 0 || settingsPath.length === 0) {
 		throw new Error("settingsNs and a non-empty settingsPath are required");
 	}
 	if (settingsNs === ns) {
 		throw new Error("this route belongs to the plugin itself; disable models on the card instead");
 	}
-	const conflicts = findConflictingRoutes(ctx, { ns, servicePrefix });
+	const conflicts = findConflictingRoutes(ctx, { ns, servicePrefix, servicePrefixes });
 	const target = conflicts.find((entry) => entry.settingsNs === settingsNs
 		&& entry.settingsPath.length === settingsPath.length
 		&& entry.settingsPath.every((key, index) => key === settingsPath[index]));
@@ -535,7 +540,7 @@ export async function removeConflictingRoute(ctx, { ns, servicePrefix, serviceLa
 	await ctx.settings.replace(settingsNs, user, descriptor.revision);
 	return {
 		removed: { settingsNs, settingsPath, provider: target.provider },
-		remaining: findConflictingRoutes(ctx, { ns, servicePrefix })
+		remaining: findConflictingRoutes(ctx, { ns, servicePrefix, servicePrefixes })
 	};
 }
 

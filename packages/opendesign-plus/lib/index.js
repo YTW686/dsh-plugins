@@ -44,11 +44,16 @@
 import { credentialRef } from "@yumusb/dsh-plugin-kit/compat";
 import {
 	assertMutationRequest,
+	createConflictReporter,
 	createAdapterRegistrar,
 	createSettingsBinding,
+	findConflictingRoutes,
 	jsonResponse,
+	mapLimit,
 	mountClientBundle,
+	probeWireCredential,
 	readJsonBody,
+	removeConflictingRoute,
 	requireCredential as kitRequireCredential,
 	resolveCredential,
 	uiLocale,
@@ -95,6 +100,10 @@ export const inject = ["llm", "settings", "webServer", "commands"];
 export const namespace = "dsh-opendesign-plus";
 
 const NS = namespace;
+const SERVICE_LABEL = "OpenDesign";
+// OpenDesign is not in models.dev, so sibling llm-pi-ai routes may use either
+// spelling for the same provider family.
+const CONFLICT_PREFIXES = Object.freeze(["opendesign", "open-design"]);
 
 /** How long a fetched live catalog is served before a card open refetches it. */
 const CATALOG_TTL_MS = 5 * 60 * 1000;
@@ -106,6 +115,23 @@ const CATALOG_TTL_MS = 5 * 60 * 1000;
  */
 function requireCredential(ctx, refName) {
 	return kitRequireCredential(ctx, refName, NS);
+}
+
+/** @param {string} api @param {string} apiKey */
+function authHeadersFor(api, apiKey) {
+	return api === "anthropic-messages"
+		? { authorization: `Bearer ${apiKey}`, "anthropic-version": "2023-06-01" }
+		: { authorization: `Bearer ${apiKey}` };
+}
+
+function probeCredential({ baseURL, apiKey, api, model, timeoutMs }) {
+	return probeWireCredential({
+		baseURL,
+		api,
+		model,
+		timeoutMs,
+		headers: authHeadersFor(api, apiKey)
+	});
 }
 
 /**
@@ -203,11 +229,17 @@ export function apply(ctx, rawConfig = {}) {
 		locale: () => uiLocale(ctx)
 	});
 
+	const reportConflicts = createConflictReporter(ctx, {
+		ns: NS,
+		servicePrefixes: CONFLICT_PREFIXES,
+		serviceLabel: SERVICE_LABEL
+	});
 	const { onConfigChange } = createAdapterRegistrar(ctx, {
 		ns: NS,
 		resolved,
 		adapter,
 		onAfterChange() {
+			reportConflicts();
 			const nextBaseURL = resolved().baseURL;
 			if (nextBaseURL !== catalogBase) {
 				void refreshCatalog({ force: true });
@@ -215,6 +247,7 @@ export function apply(ctx, rawConfig = {}) {
 		}
 	});
 	attach(onConfigChange);
+	reportConflicts();
 
 	// ── web routes ─────────────────────────────────────────────────────────
 
@@ -236,6 +269,21 @@ export function apply(ctx, rawConfig = {}) {
 			...(resolvedEntry.tierAvailability !== undefined ? { tierAvailability: resolvedEntry.tierAvailability } : {}),
 			...(stored !== undefined ? { configured: true } : { configured: false })
 		};
+	};
+
+	/**
+	 * Compose model entries for a picked or refreshed id list. New entries get
+	 * fresh catalog facts and the route default protocol; existing entries keep
+	 * their stored overrides (per-model wire, capacities, custom fields) so a
+	 * selection change or sync never silently rewrites a mixed-protocol setup.
+	 */
+	const buildModelEntries = (ids, existing) => {
+		const previous = new Map(existing.map((entry) => [entry.id, entry]));
+		return ids.map((id) => {
+			const stored = previous.get(id);
+			const fresh = catalogEntryFields(id, catalog, stored?.api ?? resolved().defaultApi);
+			return stored === undefined ? fresh : { ...fresh, ...stored, id };
+		});
 	};
 
 	// Everything the card needs in one payload: the served set and the gateway's
@@ -270,7 +318,8 @@ export function apply(ctx, rawConfig = {}) {
 					stale: liveIds.length > 0 && Date.now() - liveAt > CATALOG_TTL_MS,
 					catalogAt: liveAt === 0 ? null : liveAt,
 					error: liveError,
-					plansError
+					plansError,
+					conflicts: findConflictingRoutes(ctx, { ns: NS, servicePrefixes: CONFLICT_PREFIXES })
 				}));
 			} catch (error) {
 				res.statusCode = 502;
@@ -278,6 +327,37 @@ export function apply(ctx, rawConfig = {}) {
 			}
 		}
 	}), "dsh-opendesign-plus: models info route");
+
+	// Remove a duplicate OpenDesign route that another settings namespace owns.
+	// Only the exact conflicting provider key is deleted; every sibling setting
+	// in that namespace is preserved, and a route still backing the default
+	// model is refused by the shared helper.
+	ctx.effect(() => ctx.webServer.register({
+		kind: "exact",
+		path: "/dsh-opendesign-plus/remove-route",
+		handler: async (req, res) => {
+			jsonResponse(res);
+			try {
+				assertMutationRequest(req);
+				const body = await readJsonBody(req);
+				const settingsNs = typeof body.settingsNs === "string" ? body.settingsNs : "";
+				const settingsPath = Array.isArray(body.settingsPath) ? body.settingsPath.filter((key) => typeof key === "string") : [];
+				const config = resolved();
+				const result = await removeConflictingRoute(ctx, {
+					ns: NS,
+					servicePrefixes: CONFLICT_PREFIXES,
+					serviceLabel: SERVICE_LABEL,
+					ownRoute: config.providerRoute,
+					settingsNs,
+					settingsPath
+				});
+				res.end(JSON.stringify({ ok: true, ...result }));
+			} catch (error) {
+				res.statusCode = 400;
+				res.end(JSON.stringify({ ok: false, error: error instanceof Error ? error.message : String(error) }));
+			}
+		}
+	}), "dsh-opendesign-plus: remove conflicting route");
 
 	// Credential/connectivity probe. The gateway's `/v1/models` is
 	// AUTHENTICATED (`401 missing_api_key` without a key), so this is an honest
@@ -327,9 +407,13 @@ export function apply(ctx, rawConfig = {}) {
 				const body = await readJsonBody(req);
 				const ids = Array.isArray(body.ids) ? body.ids.filter((id) => typeof id === "string" && id.length > 0) : null;
 				if (ids === null) throw new Error("ids must be an array of model ids");
-				const unknown = ids.filter((id) => !liveIds.includes(id));
+				const existingIds = new Set(config.models.map((entry) => entry.id));
+				// Existing configured entries may be offline or delisted; they must
+				// still be committable alongside live selections. Brand-new ids must
+				// come from the gateway list.
+				const unknown = ids.filter((id) => !liveIds.includes(id) && !existingIds.has(id));
 				if (unknown.length > 0) throw new Error(`the gateway does not list: ${unknown.join(", ")} — press "refresh" first`);
-				const models = ids.map((id) => catalogEntryFields(id, catalog, config.defaultApi));
+				const models = buildModelEntries(ids, config.models);
 				await updateOwnConfig({ models, modelSource: "selected" });
 				res.end(JSON.stringify({ ok: true, provider: config.providerRoute, total: models.length, models: ids }));
 			} catch (error) {
@@ -351,7 +435,7 @@ export function apply(ctx, rawConfig = {}) {
 				await refreshCatalog({ force: true });
 				if (liveError !== null) throw new Error(liveError);
 				const previous = new Set(config.models.map((model) => model.id));
-				const models = liveIds.map((id) => catalogEntryFields(id, catalog, config.defaultApi));
+				const models = buildModelEntries(liveIds, config.models);
 				await updateOwnConfig({ models, modelSource: "selected" });
 				res.end(JSON.stringify({
 					ok: true,
@@ -368,6 +452,69 @@ export function apply(ctx, rawConfig = {}) {
 			}
 		}
 	}), "dsh-opendesign-plus: models refresh route");
+
+	// Per-model availability check: probe every served model on its own wire.
+	// The gateway listing says what should exist, but only an actual request
+	// tells whether the provider still serves it. The empty-body validation
+	// probe costs no tokens; retired models answer with an unavailable message,
+	// and policy/region refusals are reported separately from retired models.
+	ctx.effect(() => ctx.webServer.register({
+		kind: "exact",
+		path: "/dsh-opendesign-plus/models-check",
+		handler: async (req, res) => {
+			jsonResponse(res);
+			try {
+				assertMutationRequest(req);
+				const config = resolved();
+				const key = await requireCredential(ctx, config.apiKeyEnv);
+				const served = servedEntries(config.models, config.modelSource, liveIds);
+				const started = Date.now();
+				const checks = await mapLimit(served, 4, async (entry) => {
+					try {
+						const api = resolveEntry(entry.id, entry, catalog).api ?? entry.api ?? config.defaultApi;
+						if (typeof api !== "string" || api.length === 0) {
+							return {
+								ok: false,
+								status: 0,
+								api: "unknown",
+								model: entry.id,
+								detail: "no wire protocol recorded for this model",
+								availability: "unknown"
+							};
+						}
+						return await probeCredential({
+							baseURL: config.baseURL,
+							apiKey: key,
+							api,
+							model: entry.id,
+							timeoutMs: config.timeoutMs
+						});
+					} catch (error) {
+						return {
+							ok: false,
+							status: 0,
+							api: /** @type {any} */ (entry).api ?? "unknown",
+							model: entry.id,
+							detail: error instanceof Error ? error.message : String(error),
+							availability: "unknown"
+						};
+					}
+				});
+				res.end(JSON.stringify({
+					ok: true,
+					ms: Date.now() - started,
+					checked: checks.length,
+					unavailable: checks.filter((check) => check.availability === "unavailable").map((check) => check.model),
+					blocked: checks.filter((check) => check.availability === "blocked").map((check) => check.model),
+					unknown: checks.filter((check) => check.availability === "unknown").map((check) => check.model),
+					checks
+				}));
+			} catch (error) {
+				res.statusCode = 502;
+				res.end(JSON.stringify({ ok: false, error: error instanceof Error ? error.message : String(error) }));
+			}
+		}
+	}), "dsh-opendesign-plus: model availability route");
 
 	// ── configuration route ────────────────────────────────────────────────
 	ctx.effect(() => ctx.webServer.register({
@@ -438,6 +585,8 @@ export function apply(ctx, rawConfig = {}) {
 	// credential mechanism: no console cookie, no vela CLI.
 	/** @type {Map<string, { at: number, value: any }>} */
 	const quotaCache = new Map();
+	/** @type {Map<string, Promise<any>>} */
+	const quotaInflight = new Map();
 	const QUOTA_CACHE_MS = 60000;
 	ctx.effect(() => ctx.webServer.register({
 		kind: "exact",
@@ -446,23 +595,39 @@ export function apply(ctx, rawConfig = {}) {
 			jsonResponse(res);
 			try {
 				const config = resolved();
+				// `showUsage: false` is a hard off, matching the other plus
+				// plugins: answer without touching the control plane.
+				if (config.showUsage !== true) {
+					res.end(JSON.stringify({ ok: true, source: "account", disabled: true, showUsage: false, quota: null }));
+					return;
+				}
 				const url = new URL(String(req.url ?? "/"), "http://127.0.0.1");
 				const force = url.searchParams.get("force") === "1";
 				const locale = uiLocale(ctx);
-				// `showUsage` only toggles the usage block on the settings card; the
-				// sidebar footer widget is independent and always receives the quota.
 				const cacheKey = `${config.workspaceId}`;
 				const cached = quotaCache.get(cacheKey);
 				if (!force && cached !== undefined && Date.now() - cached.at < QUOTA_CACHE_MS) {
 					res.end(JSON.stringify({ ok: true, source: "account", showUsage: config.showUsage !== false, quota: cached.value }));
 					return;
 				}
-				const controlKey = await resolveCredential(ctx, CONTROL_KEY_REF);
-				const quota = controlKey === undefined
-					? { ok: false, source: "account", windows: [], error: "not signed in to an OpenDesign account — use the OpenDesign account sign-in on this card" }
-					: await readAccountQuota({ controlKey, workspaceId: config.workspaceId, locale });
-				// a successful read is cached; a failure is not, so the next open retries
-				if (quota.ok === true) quotaCache.set(cacheKey, { at: Date.now(), value: quota });
+				let pending = quotaInflight.get(cacheKey);
+				if (pending === undefined) {
+					pending = (async () => {
+						const controlKey = await resolveCredential(ctx, CONTROL_KEY_REF);
+						const quota = controlKey === undefined
+							? { ok: false, source: "account", windows: [], error: "not signed in to an OpenDesign account — use the OpenDesign account sign-in on this card" }
+							: await readAccountQuota({ controlKey, workspaceId: config.workspaceId, locale });
+						// a successful read is cached; a failure is not, so the next open retries
+						if (quota.ok === true) quotaCache.set(cacheKey, { at: Date.now(), value: quota });
+						return quota;
+					})();
+					quotaInflight.set(cacheKey, pending);
+					const cleanup = () => {
+						if (quotaInflight.get(cacheKey) === pending) quotaInflight.delete(cacheKey);
+					};
+					pending.then(cleanup, cleanup);
+				}
+				const quota = await pending;
 				res.end(JSON.stringify({ ok: true, source: "account", showUsage: config.showUsage !== false, quota }));
 			} catch (error) {
 				res.statusCode = 500;
@@ -483,6 +648,10 @@ export function apply(ctx, rawConfig = {}) {
 		handler: async (_req, res) => {
 			jsonResponse(res);
 			try {
+				if (resolved().showUsage !== true) {
+					res.end(JSON.stringify({ ok: true, disabled: true, cards: [], count: 0, firstExpiring: null }));
+					return;
+				}
 				const controlKey = await resolveCredential(ctx, CONTROL_KEY_REF);
 				const result = controlKey === undefined
 					? { ok: false, cards: [], count: 0, firstExpiring: null, error: "not signed in to an OpenDesign account — use the OpenDesign account sign-in on this card" }
@@ -503,6 +672,7 @@ export function apply(ctx, rawConfig = {}) {
 			try {
 				assertMutationRequest(req);
 				const config = resolved();
+				if (config.showUsage !== true) throw new Error("usage is disabled in settings; turn it on before using a reset card");
 				const controlKey = await resolveCredential(ctx, CONTROL_KEY_REF);
 				if (controlKey === undefined) throw new Error("not signed in to an OpenDesign account — use the OpenDesign account sign-in on this card");
 				let workspaceId = config.workspaceId;
@@ -531,6 +701,7 @@ export function apply(ctx, rawConfig = {}) {
 					}
 					// no-record: only now is it safe to re-ask the SAME operation, card and workspace
 					spend = pending;
+					if (resolved().showUsage !== true) throw new Error("usage was disabled before the reset was submitted");
 					posted = await postResetCard(controlKey, pending);
 				} else {
 					const cards = await fetchResetCards(controlKey);
@@ -541,7 +712,15 @@ export function apply(ctx, rawConfig = {}) {
 					}
 					const first = cards.firstExpiring;
 					spend = { cardId: first.id, workspaceId, operationId: newOperationId(), startedAt: Date.now() };
+					if (resolved().showUsage !== true) throw new Error("usage was disabled before the reset was submitted");
 					await savePendingReset(spend);
+					// Persisting the pending id is asynchronous; a switch flipped off
+					// while that write was in flight must not submit the spend. The
+					// pending record is still unsent, so clearing it is safe.
+					if (resolved().showUsage !== true) {
+						await clearPendingReset();
+						throw new Error("usage was disabled before the reset was submitted");
+					}
 					posted = await postResetCard(controlKey, spend);
 				}
 				if (posted.ok) {
@@ -796,7 +975,7 @@ export function apply(ctx, rawConfig = {}) {
 					await refreshCatalog({ force: true });
 					if (liveError !== null) throw new Error(liveError);
 					const previous = new Set(config.models.map((model) => model.id));
-					const models = liveIds.map((id) => catalogEntryFields(id, catalog, config.defaultApi));
+					const models = buildModelEntries(liveIds, config.models);
 					await updateOwnConfig({ models, modelSource: "selected" });
 					const added = liveIds.filter((id) => !previous.has(id)).length;
 					const removed = [...previous].filter((id) => !liveIds.includes(id)).length;
