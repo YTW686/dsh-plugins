@@ -37,6 +37,7 @@ jobs:
         run: pnpm test
 
       - name: Create Release PR or Publish to npm
+        id: changesets
         uses: changesets/action@v1
         with:
           version: pnpm version-packages
@@ -44,3 +45,21 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NPM_CONFIG_PROVENANCE: "true"
+
+      - name: Sync published packages to npmmirror
+        if: steps.changesets.outputs.published == 'true'
+        continue-on-error: true
+        run: |
+          KIT_VER="$(node -p "require('./packages/plugin-kit/package.json').version")"
+          curl -fsS -X PUT "https://registry-direct.npmmirror.com/@yumusb/dsh-plugin-kit/sync?sync_upstream=true" || true
+          for i in $(seq 1 15); do
+            MIRROR_VER="$(curl -fsS "https://registry.npmmirror.com/@yumusb%2fdsh-plugin-kit" | node -e 'const d = JSON.parse(require("fs").readFileSync(0,"utf8")); console.log(d["dist-tags"]?.latest ?? "");' 2>/dev/null || true)"
+            if [ "$MIRROR_VER" = "$KIT_VER" ]; then
+              echo "@yumusb/dsh-plugin-kit@$KIT_VER synced on npmmirror"
+              break
+            fi
+            sleep 2
+          done
+          for pkg in dsh-commandcode-plus dsh-opencode-go-plus dsh-opendesign-plus; do
+            curl -fsS -X PUT "https://registry-direct.npmmirror.com/${pkg}/sync?sync_upstream=true" || true
+          done
