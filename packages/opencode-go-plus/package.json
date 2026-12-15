@@ -1,7 +1,7 @@
 {
   "name": "dsh-opencode-go-plus",
   "version": "1.2.3",
-  "description": "DSH plugin: standalone OpenCode GO LlmAdapter — owns its provider route outright (per-model wire protocol incl. union-alpha's anthropic-messages), manages models/context/modality/effort declarations in its own settings namespace, and shows plan quota bars in the sidebar; never touches llm-pi-ai",
+  "description": "DSH plugin: standalone OpenCode GO LlmAdapter — sign in to an OpenCode account in the browser (OAuth device flow with automatic refresh), owns its provider route outright (per-model wire protocol), manages models/context/modality/effort declarations in its own settings namespace, shows plan quota bars in the sidebar, and still accepts a legacy API key; never touches llm-pi-ai",
   "icon": "assets/opencode-go-plus.svg",
   "type": "module",
   "main": "lib/index.js",
@@ -25,6 +25,8 @@
     "deepseek-harness",
     "opencode",
     "opencode-go",
+    "oauth",
+    "login",
     "models",
     "refresh",
     "plugin",

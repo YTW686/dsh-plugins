@@ -38,9 +38,10 @@
  * work in parallel meanwhile.
  */
 
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { LlmError, assertUsableApiKey, credentialRef, resolveImageAttachmentAccess } from "./dsh-compat.js";
 import {
+	assertMutationRequest,
 	mountClientBundle,
 	readJsonBody,
 	requireCredential as kitRequireCredential,
@@ -51,8 +52,19 @@ import {
 import { Config } from "./config-schema.js";
 import { catalogEntryFields, catalogIds, normalizeLocale, resolveEntry, servedEntries } from "./catalog.js";
 import { MODELS_DEV_PROVIDER, fetchModelsDevCatalog } from "./modelsdev.js";
-import { fetchPlanUsage } from "./usage.js";
+import { fetchConsoleGoUsage, fetchPlanUsage } from "./usage.js";
 import { OpenCodeGoAdapter } from "./adapter.js";
+import { createOAuthSessionStore } from "./oauth-store.js";
+import {
+	OAuthError,
+	fetchWorkspaces,
+	isOfficialGateway,
+	oauthInferenceBase,
+	pollDeviceAuthorization,
+	registerOAuthClient,
+	revokeOAuthTokens,
+	startDeviceAuthorization
+} from "./auth.js";
 
 export { Config, WIRE_PROTOCOLS } from "./config-schema.js";
 
@@ -220,11 +232,23 @@ async function responseText(res) {
  * The auth headers one wire protocol expects. The two differ, and a gateway can
  * accept one while refusing the other, so a credential check must name which
  * protocol it tested.
- * @param {"openai-completions"|"anthropic-messages"} api
+ * @param {"openai-completions"|"anthropic-messages"|"openai-responses"} api
  * @param {string} apiKey
+ * @param {"apiKey"|"oauth"} [kind]
+ * @param {string} [orgId]
  * @returns {Record<string, string>}
  */
-function authHeadersFor(api, apiKey) {
+function authHeadersFor(api, apiKey, kind = "apiKey", orgId = "") {
+	if (kind === "oauth") {
+		return {
+			...(api === "anthropic-messages"
+				? { "x-api-key": apiKey, "anthropic-version": "2023-06-01" }
+				: { authorization: `Bearer ${apiKey}` }),
+			...(orgId.length > 0 ? { "x-opencode-org-id": orgId } : {}),
+			"x-opencode-client": "dsh-opencode-go-plus",
+			"x-opencode-request": randomUUID()
+		};
+	}
 	return api === "anthropic-messages"
 		? { "x-api-key": apiKey, "anthropic-version": "2023-06-01" }
 		: { authorization: `Bearer ${apiKey}` };
@@ -365,10 +389,13 @@ function modelRowFields(id, stored, live, documented) {
  * @param {string} input.api
  * @param {string} input.model - a model id to name in the probe.
  * @param {number} input.timeoutMs
+ * @param {"apiKey"|"oauth"} [input.kind]
+ * @param {string} [input.orgId]
  * @returns {Promise<{ ok: boolean, status: number, api: string, model: string, detail: string, availability: string }>}
  */
-async function probeCredential({ baseURL, apiKey, api, model, timeoutMs }) {
-	const url = `${wireBase(baseURL)}/${completionPath(api)}`;
+async function probeCredential({ baseURL, apiKey, api, model, timeoutMs, kind = "apiKey", orgId = "" }) {
+	const effectiveBase = kind === "oauth" ? oauthInferenceBase(baseURL, api) : baseURL;
+	const url = `${wireBase(effectiveBase)}/${completionPath(api)}`;
 	let res;
 	try {
 		res = await fetch(url, {
@@ -376,7 +403,7 @@ async function probeCredential({ baseURL, apiKey, api, model, timeoutMs }) {
 			headers: {
 				"content-type": "application/json",
 				accept: "application/json",
-				...authHeadersFor(api, apiKey),
+				...authHeadersFor(api, apiKey, kind, orgId),
 				"x-opencode-session": "dsh-opencode-go-plus-credential-probe"
 			},
 			// deliberately invalid: rejected before any token is generated
@@ -433,7 +460,11 @@ async function fetchLiveModels(url, apiKey, retries, timeoutMs) {
 	for (let attempt = 0; attempt <= retries; attempt++) {
 		try {
 			const res = await fetch(url, {
-				headers: { accept: "application/json", authorization: `Bearer ${apiKey}` },
+				headers: {
+					accept: "application/json",
+					// Public listing; only add auth when a legacy key exists.
+					...(apiKey.length > 0 ? { authorization: `Bearer ${apiKey}` } : {})
+				},
 				signal: AbortSignal.timeout(timeoutMs)
 			});
 			if (!res.ok) {
@@ -574,8 +605,91 @@ export function apply(ctx, rawConfig = {}) {
 	};
 	void refreshLiveCatalog();
 
+	// ── OpenCode account sign-in (OAuth device authorization) ──────────────
+	// The durable session lives in DSH credentials (grant record on 0.3,
+	// credential ref on older hosts). Tokens never cross into settings or the
+	// browser: the browser only sees whether an account is signed in and the
+	// non-secret workspace label.
+	const oauthStore = createOAuthSessionStore({ ctx, timeoutMs: () => resolved().timeoutMs });
+
+	/**
+	 * Resolve the credential one outgoing request should use. Account sign-in
+	 * wins on the official gateway; a custom relay never receives an OpenCode
+	 * account token, and falls back to the legacy API-key reference instead.
+	 * @param {ReturnType<typeof Config>} [config]
+	 * @param {{ baseURL?: string }} [options]
+	 * @returns {Promise<{ kind: "oauth", apiKey: string, orgId: string, workspaceId: string, workspaceName: string } | { kind: "apiKey", apiKey: string }>}
+	 */
+	async function resolveAuthorization(config = resolved(), { baseURL = config.baseURL } = {}) {
+		if (isOfficialGateway(baseURL)) {
+			let session;
+			try {
+				session = await oauthStore.ensureFresh();
+			} catch (error) {
+				const code = error instanceof OAuthError && typeof error.code === "string"
+					? error.code.toLowerCase()
+					: "";
+				const terminal = ["invalid_grant", "invalid_client", "unauthorized_client", "access_denied", "invalid_token", "missing_refresh_token"].includes(code);
+				throw new LlmError(error instanceof Error ? error.message : String(error), terminal ? "MISSING_CREDENTIAL" : "PROVIDER_ERROR", terminal ? { status: 401 } : undefined);
+			}
+			if (session !== null) {
+				return {
+					kind: "oauth",
+					apiKey: session.accessToken,
+					orgId: session.orgId,
+					workspaceId: session.orgId,
+					workspaceName: session.orgName
+				};
+			}
+		}
+		const legacy = await resolveCredential(ctx, config.apiKeyEnv);
+		if (legacy !== undefined) return { kind: "apiKey", apiKey: legacy };
+		const session = await oauthStore.read();
+		if (session !== null) {
+			throw new LlmError(
+				"OpenCode account sign-in is only sent to the official gateway https://opencode.ai — restore that gateway address or configure a legacy API key for a custom relay",
+				"MISSING_CREDENTIAL"
+			);
+		}
+		throw new LlmError(
+			"not signed in to an OpenCode account — sign in from Settings → Plugins → OpenCode GO Plus",
+			"MISSING_CREDENTIAL"
+		);
+	}
+
+	/** Non-secret auth facts for the card. */
+	async function authSummary(config = resolved()) {
+		const [legacy, session] = await Promise.all([
+			resolveCredential(ctx, config.apiKeyEnv),
+			oauthStore.read()
+		]);
+		const official = isOfficialGateway(config.baseURL);
+		return {
+			keyConfigured: legacy !== undefined,
+			signedIn: session !== null,
+			workspaceId: session?.orgId ?? null,
+			workspaceName: session?.orgName ?? null,
+			authMode: session !== null && official ? "oauth" : legacy !== undefined ? "apiKey" : null,
+			gatewayOfficial: official
+		};
+	}
+
+	/**
+	 * Read plan quota using whichever credential shape the active auth has:
+	 * Console account sessions use Console's Go status endpoint, legacy API
+	 * keys use the gateway's `/v1/usage`.
+	 * @param {Awaited<ReturnType<typeof resolveAuthorization>>} auth
+	 * @param {ReturnType<typeof Config>} config
+	 */
+	function readPlanUsage(auth, config) {
+		return auth.kind === "oauth"
+			? fetchConsoleGoUsage({ accessToken: auth.apiKey, orgId: auth.orgId, timeoutMs: config.timeoutMs })
+			: fetchPlanUsage({ baseURL: config.baseURL, apiKey: auth.apiKey, timeoutMs: config.timeoutMs });
+	}
+
 	const adapter = new OpenCodeGoAdapter({
 		options: resolved,
+		resolveAuth: () => resolveAuthorization(resolved()),
 		// The key ref can be renamed in settings; resolve by the passed name.
 		resolveApiKey: (ref) => requireCredential(ctx, typeof ref === "string" && ref.length > 0 ? ref : resolved().apiKeyEnv),
 		resolveAttachments: () => ctx.get("attachments"),
@@ -759,6 +873,319 @@ export function apply(ctx, rawConfig = {}) {
 		res.setHeader("cache-control", "no-store");
 	};
 
+	// ── account sign-in (OpenCode Console OAuth device authorization) ───────
+	// The host owns registration, polling and token persistence. The browser
+	// receives only the user code, the opencode.ai approval URL and workspace
+	// names; device codes, access tokens and refresh tokens never leave here.
+	/** @type {ReturnType<typeof setTimeout>|undefined} */
+	let loginTimer;
+	let loginGeneration = 0;
+	let cachedClientId = "";
+	/** @typedef {{ id: string, name: string }} WorkspaceOption */
+	/** @typedef {{ clientId: string, accessToken: string, refreshToken: string, expiresAt: number, refreshAt: number }} PendingTokens */
+	/** @type {{ state: string, clientId: string, deviceCode: string, userCode: string, url: string, interval: number, expiresAt: number, error: string|null, workspaces: WorkspaceOption[]|null, pendingTokens: PendingTokens|null, workspaceId: string|null, workspaceName: string|null }} */
+	let login = {
+		state: "idle",
+		clientId: "",
+		deviceCode: "",
+		userCode: "",
+		url: "",
+		interval: 5,
+		expiresAt: 0,
+		error: null,
+		workspaces: null,
+		pendingTokens: null,
+		workspaceId: null,
+		workspaceName: null
+	};
+	const stopLoginTimer = () => {
+		if (loginTimer !== undefined) {
+			clearTimeout(loginTimer);
+			loginTimer = undefined;
+		}
+	};
+	const idleLogin = () => ({
+		state: "idle",
+		clientId: "",
+		deviceCode: "",
+		userCode: "",
+		url: "",
+		interval: 5,
+		expiresAt: 0,
+		error: null,
+		workspaces: null,
+		pendingTokens: null,
+		workspaceId: null,
+		workspaceName: null
+	});
+	const cancelLogin = () => {
+		loginGeneration += 1;
+		stopLoginTimer();
+		if (login.state === "pending" || login.state === "choose_workspace") login = idleLogin();
+	};
+	ctx.effect(() => () => {
+		loginGeneration += 1;
+		stopLoginTimer();
+		login.pendingTokens = null;
+		login.deviceCode = "";
+	}, "dsh-opencode-go-plus: sign-in timer cleanup");
+
+	/** Everything the card may see about the sign-in: never a token or device code. */
+	const loginSnapshot = () => ({
+		state: login.state,
+		...(login.state === "pending" || login.state === "expired" || login.state === "denied" || login.state === "error"
+			? { userCode: login.userCode, url: login.url, expiresAt: login.expiresAt }
+			: {}),
+		...(login.state === "choose_workspace" && Array.isArray(login.workspaces) ? { workspaces: login.workspaces } : {}),
+		error: login.error,
+		workspaceId: login.workspaceId,
+		workspaceName: login.workspaceName
+	});
+
+	const scheduleLoginPoll = (generation, delayMs) => {
+		stopLoginTimer();
+		loginTimer = setTimeout(() => {
+			void pollLogin(generation);
+		}, Math.max(1000, delayMs));
+		loginTimer.unref?.();
+	};
+
+	/**
+	 * Persist an approved session, replacing any previous account session.
+	 * @param {{ clientId: string, accessToken: string, refreshToken: string, expiresAt: number, refreshAt: number, orgId: string, orgName: string }} session
+	 */
+	async function completeLogin(session) {
+		const stored = {
+			version: /** @type {const} */ (1),
+			clientId: session.clientId,
+			accessToken: session.accessToken,
+			refreshToken: session.refreshToken,
+			expiresAt: session.expiresAt,
+			refreshAt: session.refreshAt,
+			orgId: session.orgId,
+			orgName: session.orgName,
+			refreshedAt: Date.now()
+		};
+		await oauthStore.write(stored);
+		cachedClientId = stored.clientId;
+		loginGeneration += 1;
+		stopLoginTimer();
+		login = {
+			...idleLogin(),
+			state: "approved",
+			workspaceId: stored.orgId,
+			workspaceName: stored.orgName
+		};
+		usageCache = null;
+	}
+
+	/**
+	 * One poll tick of a pending sign-in.
+	 * @param {number} generation
+	 */
+	async function pollLogin(generation) {
+		if (generation !== loginGeneration || login.state !== "pending") return;
+		if (Date.now() > login.expiresAt) {
+			login = { ...login, state: "expired", error: "the code ran out before it was approved — start again", deviceCode: "", pendingTokens: null };
+			return;
+		}
+		/** @type {Awaited<ReturnType<typeof pollDeviceAuthorization>>|null} */
+		let result = null;
+		try {
+			result = await pollDeviceAuthorization({ clientId: login.clientId, deviceCode: login.deviceCode });
+		} catch {
+			result = null; // a network hiccup on the way to approval is not the sign-in failing
+		}
+		if (generation !== loginGeneration || login.state !== "pending") return;
+		if (result !== null && result.state === "approved") {
+			try {
+				const tokens = result.tokens;
+				const pending = {
+					clientId: login.clientId,
+					accessToken: tokens.accessToken,
+					refreshToken: tokens.refreshToken,
+					expiresAt: tokens.expiresAt,
+					refreshAt: tokens.refreshAt
+				};
+				const workspaces = tokens.orgId.length > 0
+					? [{ id: tokens.orgId, name: tokens.orgId }]
+					: await fetchWorkspaces({ accessToken: tokens.accessToken });
+				if (generation !== loginGeneration) return;
+				if (workspaces.length === 0) {
+					throw new Error("this OpenCode account has no workspace — create or join one at https://opencode.ai/console first");
+				}
+				if (workspaces.length === 1) {
+					await completeLogin({ ...pending, orgId: workspaces[0].id, orgName: workspaces[0].name });
+				} else {
+					// Never guess which workspace pays: the user picks explicitly.
+					login = {
+						...login,
+						state: "choose_workspace",
+						deviceCode: "",
+						pendingTokens: pending,
+						workspaces,
+						error: null
+					};
+				}
+			} catch (error) {
+				if (generation !== loginGeneration) return;
+				login = {
+					...login,
+					state: "error",
+					error: error instanceof Error ? error.message : String(error),
+					deviceCode: "",
+					pendingTokens: null
+				};
+			}
+			return;
+		}
+		if (result !== null && (result.state === "expired" || result.state === "denied" || result.state === "error")) {
+			login = { ...login, state: result.state, error: result.error, deviceCode: "", pendingTokens: null };
+			return;
+		}
+		if (result !== null && result.state === "pending" && result.slowDown === true) {
+			login = { ...login, interval: login.interval + 5 };
+		}
+		scheduleLoginPoll(generation, Math.max(1, login.interval) * 1000);
+	}
+
+	ctx.effect(() => ctx.webServer.register({
+		kind: "exact",
+		path: "/dsh-opencode-go-plus/login/start",
+		handler: async (req, res) => {
+			jsonResponse(res);
+			try {
+				assertMutationRequest(req);
+				cancelLogin();
+				const generation = loginGeneration;
+				const existing = await oauthStore.read().catch(() => null);
+				if (generation !== loginGeneration) {
+					res.end(JSON.stringify({ ok: true, ...loginSnapshot(), ...await authSummary(resolved()) }));
+					return;
+				}
+				let clientId = existing?.clientId || cachedClientId;
+				if (clientId.length === 0) {
+					clientId = (await registerOAuthClient()).clientId;
+					if (generation !== loginGeneration) {
+						res.end(JSON.stringify({ ok: true, ...loginSnapshot(), ...await authSummary(resolved()) }));
+						return;
+					}
+					cachedClientId = clientId;
+				}
+				const device = await startDeviceAuthorization({ clientId });
+				if (generation !== loginGeneration) {
+					res.end(JSON.stringify({ ok: true, ...loginSnapshot(), ...await authSummary(resolved()) }));
+					return;
+				}
+				login = {
+					...idleLogin(),
+					state: "pending",
+					clientId,
+					deviceCode: device.deviceCode,
+					userCode: device.userCode,
+					url: device.activationUrl,
+					interval: device.interval,
+					expiresAt: device.expiresAt
+				};
+				scheduleLoginPoll(generation, device.interval * 1000);
+				res.end(JSON.stringify({ ok: true, ...loginSnapshot(), ...await authSummary(resolved()) }));
+			} catch (error) {
+				res.statusCode = 502;
+				res.end(JSON.stringify({ ok: false, error: error instanceof Error ? error.message : String(error) }));
+			}
+		}
+	}), "dsh-opencode-go-plus: sign-in start route");
+
+	ctx.effect(() => ctx.webServer.register({
+		kind: "exact",
+		path: "/dsh-opencode-go-plus/login/status",
+		handler: async (_req, res) => {
+			jsonResponse(res);
+			try {
+				const auth = await authSummary(resolved());
+				res.end(JSON.stringify({ ok: true, ...loginSnapshot(), ...auth }));
+			} catch (error) {
+				res.statusCode = 502;
+				res.end(JSON.stringify({ ok: false, error: error instanceof Error ? error.message : String(error) }));
+			}
+		}
+	}), "dsh-opencode-go-plus: sign-in status route");
+
+	ctx.effect(() => ctx.webServer.register({
+		kind: "exact",
+		path: "/dsh-opencode-go-plus/login/cancel",
+		handler: async (req, res) => {
+			jsonResponse(res);
+			try {
+				assertMutationRequest(req);
+				cancelLogin();
+				res.end(JSON.stringify({ ok: true, ...loginSnapshot() }));
+			} catch (error) {
+				res.statusCode = 400;
+				res.end(JSON.stringify({ ok: false, error: error instanceof Error ? error.message : String(error) }));
+			}
+		}
+	}), "dsh-opencode-go-plus: sign-in cancel route");
+
+	ctx.effect(() => ctx.webServer.register({
+		kind: "exact",
+		path: "/dsh-opencode-go-plus/login/workspace",
+		handler: async (req, res) => {
+			jsonResponse(res);
+			try {
+				assertMutationRequest(req);
+				if (login.state !== "choose_workspace" || login.pendingTokens === null || login.workspaces === null) {
+					throw new Error("there is no pending workspace selection — start the sign-in again");
+				}
+				const body = await readJsonBody(req);
+				const workspaceId = typeof body.workspaceId === "string" ? body.workspaceId.trim() : "";
+				const workspace = login.workspaces.find((candidate) => candidate.id === workspaceId);
+				if (workspace === undefined) throw new Error("choose one of the workspaces returned by OpenCode Console");
+				const tokens = login.pendingTokens;
+				await completeLogin({
+					...tokens,
+					orgId: workspace.id,
+					orgName: workspace.name
+				});
+				res.end(JSON.stringify({ ok: true, ...loginSnapshot(), ...await authSummary(resolved()) }));
+			} catch (error) {
+				res.statusCode = 400;
+				res.end(JSON.stringify({ ok: false, error: error instanceof Error ? error.message : String(error) }));
+			}
+		}
+	}), "dsh-opencode-go-plus: sign-in workspace route");
+
+	ctx.effect(() => ctx.webServer.register({
+		kind: "exact",
+		path: "/dsh-opencode-go-plus/logout",
+		handler: async (req, res) => {
+			jsonResponse(res);
+			try {
+				assertMutationRequest(req);
+				cancelLogin();
+				const session = await oauthStore.read();
+				if (session !== null) {
+					try {
+						await revokeOAuthTokens({
+							clientId: session.clientId,
+							accessToken: session.accessToken,
+							refreshToken: session.refreshToken
+						});
+					} catch (error) {
+						ctx.logger.warn(`dsh-opencode-go-plus: remote sign-out revocation failed (${error instanceof Error ? error.message : String(error)}); clearing the local session anyway`);
+					}
+				}
+				await oauthStore.remove();
+				usageCache = null;
+				login = idleLogin();
+				res.end(JSON.stringify({ ok: true, ...loginSnapshot(), ...await authSummary(resolved()) }));
+			} catch (error) {
+				res.statusCode = 502;
+				res.end(JSON.stringify({ ok: false, error: error instanceof Error ? error.message : String(error) }));
+			}
+		}
+	}), "dsh-opencode-go-plus: sign-out route");
+
 	/**
 	 * Last successful quota read, shared by every tab: one round-trip per
 	 * `USAGE_CACHE_MS` at most. `cacheKey` fingerprints the gateway base and a
@@ -797,8 +1224,9 @@ export function apply(ctx, rawConfig = {}) {
 				let liveIds = null;
 				let liveError = null;
 				try {
-					// no credential needed for the listing endpoint
-					liveIds = await fetchLiveModels(url, (await resolveCredential(ctx, config.apiKeyEnv)) ?? "", config.retries, config.timeoutMs);
+					// The listing endpoint is public; avoid attaching a stale legacy
+					// key (or an account token) that could turn a public read into 401.
+					liveIds = await fetchLiveModels(url, "", config.retries, config.timeoutMs);
 				} catch (error) {
 					liveError = error instanceof Error ? error.message : String(error);
 				}
@@ -825,12 +1253,13 @@ export function apply(ctx, rawConfig = {}) {
 						enabled: enabled.has(id)
 					};
 				});
+				const auth = await authSummary(config);
 				res.end(JSON.stringify({
 					ok: true,
 					provider: config.providerRoute,
 					baseURL: config.baseURL,
 					apiKeyEnv: config.apiKeyEnv,
-					keyConfigured: (await resolveCredential(ctx, config.apiKeyEnv)) !== undefined,
+					...auth,
 					modelSource: config.modelSource,
 					configured: served.length,
 					models: servedIds,
@@ -918,9 +1347,10 @@ export function apply(ctx, rawConfig = {}) {
 		}
 	}), "dsh-opencode-go-plus: remove conflicting route");
 
-	// ── connection settings (baseURL + API key) ────────────────────────────
-	// The official Models page can also edit these, but keeping them on this
-	// card means the whole integration is configurable in one place.
+	// ── connection settings (gateway baseURL + legacy API key) ─────────────
+	// The card's primary credential is the account sign-in. The legacy API-key
+	// write path remains accepted for scripts and older cards; existing keys
+	// continue to work as a fallback when nobody is signed in.
 	ctx.effect(() => ctx.webServer.register({
 		kind: "exact",
 		path: "/dsh-opencode-go-plus/config",
@@ -929,11 +1359,11 @@ export function apply(ctx, rawConfig = {}) {
 			try {
 				const config = resolved();
 				if (req.method !== "POST") {
-				res.end(JSON.stringify({
+					res.end(JSON.stringify({
 						ok: true,
 						baseURL: config.baseURL,
 						apiKeyEnv: config.apiKeyEnv,
-						keyConfigured: (await resolveCredential(ctx, config.apiKeyEnv)) !== undefined,
+						...await authSummary(config),
 						modelSource: config.modelSource,
 						providerRoute: config.providerRoute,
 						showUsage: config.showUsage !== false
@@ -969,11 +1399,12 @@ export function apply(ctx, rawConfig = {}) {
 					if (credentials === undefined) throw new Error("the credentials service is not mounted, so the key cannot be stored");
 					await credentials.set(credentialRef(ref), body.apiKey.trim());
 				}
+					const auth = await authSummary(next);
 					res.end(JSON.stringify({
 					ok: true,
 					baseURL: next.baseURL,
 					apiKeyEnv: next.apiKeyEnv,
-					keyConfigured: (await resolveCredential(ctx, next.apiKeyEnv)) !== undefined,
+					...auth,
 					modelSource: next.modelSource,
 					showUsage: next.showUsage !== false
 				}));
@@ -1002,10 +1433,10 @@ export function apply(ctx, rawConfig = {}) {
 					res.end(JSON.stringify({ ok: true, disabled: true }));
 					return;
 				}
-				const key = await requireCredential(ctx, config.apiKeyEnv);
+				const auth = await resolveAuthorization(config);
 				// The cache key carries a digest of the resolved key, never the key
 				// itself; a changed account or gateway misses the entry immediately.
-				const cacheKey = `${config.baseURL}\u0000${shortHash(key)}`;
+				const cacheKey = `${config.baseURL}\u0000${auth.kind}\u0000${auth.orgId ?? ""}\u0000${shortHash(auth.apiKey)}`;
 				const now = Date.now();
 				const hit = usageCache;
 				// POST bypasses the cache: it is the widget's Refresh button, whose
@@ -1016,13 +1447,13 @@ export function apply(ctx, rawConfig = {}) {
 					res.end(JSON.stringify({ ...hit.value, cached: true, fetchedAt: new Date(hit.at).toISOString() }));
 					return;
 				}
-				const value = await fetchPlanUsage({ baseURL: config.baseURL, apiKey: key, timeoutMs: config.timeoutMs });
+				const value = await readPlanUsage(auth, config);
 				usageCache = { at: Date.now(), cacheKey, value };
 				res.end(JSON.stringify({ ...value, cached: false, fetchedAt: new Date().toISOString() }));
 			} catch (error) {
 				// A rejected key or a plan problem keeps its own HTTP status so the
 				// widget can word it differently from a gateway outage.
-				const status = /** @type {any} */ (error)?.status;
+				const status = /** @type {any} */ (error)?.status ?? /** @type {any} */ (error)?.failure?.status;
 				res.statusCode = status === 401 || status === 403 ? status : 502;
 				res.end(JSON.stringify({ ok: false, error: error instanceof Error ? error.message : String(error) }));
 			}
@@ -1054,13 +1485,15 @@ export function apply(ctx, rawConfig = {}) {
 				const body = await readJsonBody(req).catch(() => ({}));
 				const draftBase = typeof body.baseURL === "string" ? body.baseURL.trim() : "";
 				const baseURL = draftBase.length > 0 ? draftBase : config.baseURL;
-				// An empty key field means "keep the stored credential", the same
-				// rule — including the trim — that Save applies; a typed one is
-				// used as-is and is never persisted by this route.
+				// The card no longer renders a key field; an explicitly posted
+				// legacy key is still accepted for API callers and tests. With no
+				// draft key, use the signed-in account (or stored legacy key) for
+				// the saved gateway, while respecting a draft baseURL's origin.
 				const draftKey = typeof body.apiKey === "string" ? body.apiKey.trim() : "";
-				const key = draftKey.length > 0
-					? assertUsableApiKey(draftKey, NS, config.apiKeyEnv)
-					: await requireCredential(ctx, config.apiKeyEnv);
+				const auth = draftKey.length > 0
+					? { kind: /** @type {const} */ ("apiKey"), apiKey: assertUsableApiKey(draftKey, NS, config.apiKeyEnv) }
+					: await resolveAuthorization(config, { baseURL });
+				const key = auth.apiKey;
 				const live = liveCatalog;
 				// one representative model per protocol in use
 				const served = servedEntries(config.models, config.modelSource, live);
@@ -1079,6 +1512,7 @@ export function apply(ctx, rawConfig = {}) {
 						apiKey: key,
 						api: /** @type {any} */ (api),
 						model,
+						...(auth.kind === "oauth" ? { kind: "oauth", orgId: auth.orgId } : {}),
 						timeoutMs: config.timeoutMs
 					}));
 				}
@@ -1107,10 +1541,9 @@ export function apply(ctx, rawConfig = {}) {
 	// Full-mirror sync of the live list into the plugin's own model list.
 	async function refreshAll() {
 		const config = resolved();
-		// the listing endpoint does not authenticate: browse before configuring
-		const apiKey = (await resolveCredential(ctx, config.apiKeyEnv)) ?? "";
+		// The listing endpoint is public: no credential is needed or sent.
 		const url = `${wireBase(config.baseURL)}/models`;
-		const liveIds = await fetchLiveModels(url, apiKey, config.retries, config.timeoutMs);
+		const liveIds = await fetchLiveModels(url, "", config.retries, config.timeoutMs);
 		// metadata first, so the written entries carry correct modalities
 		const metadata = await refreshLiveCatalog();
 		const models = buildModelEntries(liveIds, config.models, metadata);
@@ -1174,7 +1607,7 @@ export function apply(ctx, rawConfig = {}) {
 			jsonResponse(res);
 			try {
 				const config = resolved();
-				const key = await requireCredential(ctx, config.apiKeyEnv);
+				const auth = await resolveAuthorization(config);
 				const served = servedEntries(config.models, config.modelSource, liveCatalog);
 				const started = Date.now();
 				// one bad entry must not sink the whole check, so a model whose
@@ -1191,7 +1624,14 @@ export function apply(ctx, rawConfig = {}) {
 								detail: "no wire protocol recorded for this model", availability: "unknown"
 							};
 						}
-						return await probeCredential({ baseURL: config.baseURL, apiKey: key, api, model: entry.id, timeoutMs: config.timeoutMs });
+						return await probeCredential({
+							baseURL: config.baseURL,
+							apiKey: auth.apiKey,
+							api,
+							model: entry.id,
+							...(auth.kind === "oauth" ? { kind: "oauth", orgId: auth.orgId } : {}),
+							timeoutMs: config.timeoutMs
+						});
 					} catch (error) {
 						return {
 							ok: false,
@@ -1275,8 +1715,8 @@ export function apply(ctx, rawConfig = {}) {
 		handler: async () => {
 			try {
 				const config = resolved();
-				const key = await requireCredential(ctx, config.apiKeyEnv);
-				const view = await fetchPlanUsage({ baseURL: config.baseURL, apiKey: key, timeoutMs: config.timeoutMs });
+				const auth = await resolveAuthorization(config);
+				const view = await readPlanUsage(auth, config);
 				const zh = uiLocale(ctx) === "zh";
 				const label = (window) => {
 					if (window.id === "rolling") return zh ? "滚动窗口 (5h)" : "Rolling (5h)";

@@ -7,8 +7,11 @@
 //
 // One card in Settings → Plugins → Plugin configuration owns the whole
 // integration:
-//   - connection: gateway baseURL and the API key (written to the credentials
-//     seam host-side, never kept in the browser) plus a live test call;
+//   - connection: gateway baseURL plus a live test call;
+//   - account: OpenCode Console browser sign-in (OAuth device authorization)
+//     owned by the host. Tokens stay in DSH credentials and never reach the
+//     browser; the card sees only sign-in state and workspace names. An
+//     already-stored legacy API key still works as a compatibility fallback;
 //   - models: fetch the gateway list, pick which to enable, apply. Applying an
 //     empty pick is legal and disables every model.
 // The stored key value never returns to the browser: the card only learns
@@ -34,6 +37,7 @@ window.__ModuleLoader__.load({
 			"cap.image": "图文",
 			"save.failed": "保存失败：{msg}",
 			"save.ok": "已保存。网关 {url}{key}",
+			"save.signedIn": "，已登录 OpenCode 账号",
 			"save.keySet": "，密钥已配置",
 			"save.keyUnset": "，尚未配置密钥",
 			"test.failed": "连接失败：{msg}",
@@ -51,7 +55,7 @@ window.__ModuleLoader__.load({
 			"apply.ok": "已启用 {n} 个模型。",
 			"title.loading": "读取中…",
 			"title.count": "{n} 个模型已启用",
-			"desc": "连接 OpenCode GO 网关，并选择要在此使用的模型。",
+			"desc": "连接 OpenCode GO 网关、登录 OpenCode 账号，并选择要在此使用的模型。",
 			"field.baseUrl": "网关地址",
 			"key.configured": "密钥已配置",
 			"key.unconfigured": "未配置密钥",
@@ -62,7 +66,32 @@ window.__ModuleLoader__.load({
 			"btn.save": "保存",
 			"btn.testing": "测试中…",
 			"btn.test": "测试连接",
-			"conn.hint": "保存会把上面的值写入配置；测试连接直接测输入框里的值，不必先保存。",
+			"conn.hint": "保存会把网关地址写入配置；账号登录成功后凭据自动保存。测试连接会验证当前登录态（或旧版密钥）和网关地址，不必先保存地址。",
+			"login.title": "OpenCode 账号登录",
+			"login.desc": "通过浏览器完成 OpenCode Console 设备授权。批准后插件自动保存访问令牌并续期，用于模型调用和套餐用量查询。授权页可能把本插件显示为 Unknown client（自注册客户端），请确认设备码一致后批准。",
+			"login.start": "登录 OpenCode 账号",
+			"login.restart": "重新登录",
+			"login.cancel": "取消登录",
+			"login.pending": "请在浏览器打开授权页并批准（设备码 {code}）：",
+			"login.waiting": "等待浏览器批准…",
+			"login.open": "打开授权页面",
+			"login.choose": "该账号有多个工作空间，请选择要在此插件中使用的一个：",
+			"login.choosePlaceholder": "选择工作空间",
+			"login.chooseConfirm": "使用此工作空间",
+			"login.choosing": "保存中…",
+			"login.approved": "已登录 OpenCode 账号。",
+			"login.workspace": "当前工作空间：{name}",
+			"login.expired": "登录已过期：{msg}",
+			"login.denied": "登录被拒绝：{msg}",
+			"login.failed": "登录失败：{msg}",
+			"login.logout": "退出登录",
+			"login.loggingOut": "退出中…",
+			"login.signedIn": "已登录",
+			"login.signedOut": "未登录",
+			"login.legacy": "旧版 API 密钥",
+			"login.legacyHint": "检测到旧版 API 密钥，模型调用仍可使用；建议改为账号登录。",
+			"login.customBase": "已登录，但当前网关地址不是 https://opencode.ai，账号令牌不会发送到自定义地址。请恢复官方网关，或改用旧版 API 密钥。",
+			"login.signedOutHint": "登录后无需手工复制 API 密钥。",
 			"models.loading": "正在读取模型配置…",
 			"models.all": "尚未固定模型清单，当前提供全部可用模型。",
 			"models.selected": "当前仅提供所选模型；取消全部勾选即可停用。",
@@ -130,6 +159,7 @@ window.__ModuleLoader__.load({
 			"cap.image": "Image",
 			"save.failed": "Save failed: {msg}",
 			"save.ok": "Saved. Gateway {url}{key}",
+			"save.signedIn": ", signed in to OpenCode",
 			"save.keySet": ", API key configured",
 			"save.keyUnset": ", API key not configured",
 			"test.failed": "Connection failed: {msg}",
@@ -147,7 +177,7 @@ window.__ModuleLoader__.load({
 			"apply.ok": "Enabled {n} model(s).",
 			"title.loading": "Loading…",
 			"title.count": "{n} model(s) enabled",
-			"desc": "Connect to the OpenCode GO gateway and choose which models to use here.",
+			"desc": "Connect to the OpenCode GO gateway, sign in to your OpenCode account, and choose which models to use here.",
 			"field.baseUrl": "Gateway URL",
 			"key.configured": "API key configured",
 			"key.unconfigured": "API key not configured",
@@ -158,7 +188,32 @@ window.__ModuleLoader__.load({
 			"btn.save": "Save",
 			"btn.testing": "Testing…",
 			"btn.test": "Test connection",
-			"conn.hint": "Save stores the fields above; Test connection probes them as typed, so saving first is not required.",
+			"conn.hint": "Save stores the gateway URL; a successful account sign-in saves its credentials automatically. Test connection checks the current sign-in (or legacy key) against the gateway URL, saved or not.",
+			"login.title": "OpenCode account sign-in",
+			"login.desc": "Complete OpenCode Console device authorization in your browser. Once approved, the plugin stores and refreshes the access token for model calls and plan usage. The approval page may label this plugin as an Unknown client (it registers its own OAuth client); verify the device code matches before approving.",
+			"login.start": "Sign in to OpenCode",
+			"login.restart": "Sign in again",
+			"login.cancel": "Cancel sign-in",
+			"login.pending": "Open the authorization page in your browser and approve it (device code {code}):",
+			"login.waiting": "Waiting for browser approval…",
+			"login.open": "Open authorization page",
+			"login.choose": "This account has multiple workspaces — choose the one this plugin should use:",
+			"login.choosePlaceholder": "Choose a workspace",
+			"login.chooseConfirm": "Use this workspace",
+			"login.choosing": "Saving…",
+			"login.approved": "Signed in to OpenCode.",
+			"login.workspace": "Current workspace: {name}",
+			"login.expired": "Sign-in expired: {msg}",
+			"login.denied": "Sign-in denied: {msg}",
+			"login.failed": "Sign-in failed: {msg}",
+			"login.logout": "Sign out",
+			"login.loggingOut": "Signing out…",
+			"login.signedIn": "Signed in",
+			"login.signedOut": "Not signed in",
+			"login.legacy": "Legacy API key",
+			"login.legacyHint": "A legacy API key is configured and model calls still work; switching to account sign-in is recommended.",
+			"login.customBase": "Signed in, but the gateway URL is not https://opencode.ai, so the account token is not sent to a custom address. Restore the official gateway or use a legacy API key.",
+			"login.signedOutHint": "Sign in instead of copying an API key by hand.",
 			"models.loading": "Loading model configuration…",
 			"models.all": "No fixed list yet; every available model is served.",
 			"models.selected": "Only the selected models are served; clear the selection to disable all.",
@@ -228,7 +283,12 @@ window.__ModuleLoader__.load({
 			test: "/dsh-opencode-go-plus/test",
 			check: "/dsh-opencode-go-plus/models-check",
 			usage: "/dsh-opencode-go-plus/usage",
-			removeRoute: "/dsh-opencode-go-plus/remove-route"
+			removeRoute: "/dsh-opencode-go-plus/remove-route",
+			loginStart: "/dsh-opencode-go-plus/login/start",
+			loginStatus: "/dsh-opencode-go-plus/login/status",
+			loginCancel: "/dsh-opencode-go-plus/login/cancel",
+			loginWorkspace: "/dsh-opencode-go-plus/login/workspace",
+			logout: "/dsh-opencode-go-plus/logout"
 		};
 
 		// ── usage visibility, shared by the card and the sidebar widget ──
@@ -243,6 +303,19 @@ window.__ModuleLoader__.load({
 			usageEnabledSignal = value === true;
 			for (const listener of usageEnabledListeners) listener(usageEnabledSignal);
 		}
+		const usageRefreshListeners = new Set();
+		function announceUsageRefresh() {
+			for (const listener of usageRefreshListeners) listener();
+		}
+
+		function isOfficialBaseUrl(raw) {
+			const trimmed = String(raw || "").trim();
+			if (trimmed.length === 0) return true;
+			const match = /^https:\/\/([^/?#:@]+)(?::\d+)?(?:[/?#]|$)/i.exec(trimmed);
+			if (match === null) return false;
+			const host = match[1].toLowerCase();
+			return host === "opencode.ai" || host.endsWith(".opencode.ai");
+		}
 
 		// ── styles (injected once) ──
 		const CSS_ID = "dsh-opencode-go-plus/card.css";
@@ -256,6 +329,7 @@ window.__ModuleLoader__.load({
 				".ocgp-title{color:var(--dsw-alias-label-primary);font-size:15px;font-weight:600;line-height:1.4}",
 				".ocgp-desc{color:var(--dsw-alias-label-tertiary);font-size:13px;line-height:1.5}",
 				".ocgp-section{display:flex;flex-direction:column;gap:8px;padding-top:10px;border-top:1px solid var(--dsw-alias-border-l2)}",
+				".ocgp-login-title{font-size:13px;line-height:18px;font-weight:600;color:var(--dsw-alias-label-primary)}",
 				".ocgp-label{font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}",
 				".ocgp-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}",
 				".ocgp-field{flex:1;min-width:180px;box-sizing:border-box;height:32px;padding:0 10px;font:inherit;font-size:13px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}",
@@ -381,6 +455,10 @@ window.__ModuleLoader__.load({
 			const [config, setConfig] = react.useState(null);
 			const [baseURL, setBaseURL] = react.useState("");
 			const [apiKey, setApiKey] = react.useState("");
+			const [loginState, setLoginState] = react.useState(null);
+			const [loginBusy, setLoginBusy] = react.useState("");
+			const [workspaceChoice, setWorkspaceChoice] = react.useState("");
+			const [loginLine, setLoginLine] = react.useState(null);
 			const [candidates, setCandidates] = react.useState(null);
 			const [picked, setPicked] = react.useState(new Set());
 			const [baseline, setBaseline] = react.useState(new Set());
@@ -458,12 +536,21 @@ window.__ModuleLoader__.load({
 				// the card opens with the live model list already loaded, so no
 				// button press is needed to see or change the selection
 				loadInfo();
-				requestJson(API.config).then(({ json }) => {
-					if (alive && json && json.ok) {
-						setConfig(json);
-						setBaseURL(json.baseURL || "");
-						setShowUsage(json.showUsage !== false);
-						announceUsageEnabled(json.showUsage !== false);
+				Promise.all([requestJson(API.config), requestJson(API.loginStatus)]).then(([configResult, loginResult]) => {
+					if (!alive) return;
+					const configJson = configResult.json;
+					if (configJson && configJson.ok) {
+						setConfig(configJson);
+						setBaseURL(configJson.baseURL || "");
+						setShowUsage(configJson.showUsage !== false);
+						announceUsageEnabled(configJson.showUsage !== false);
+					}
+					const loginJson = loginResult.json;
+					if (loginJson && loginJson.ok === true) {
+						setLoginState(loginJson);
+						if (loginJson.state === "choose_workspace" && Array.isArray(loginJson.workspaces) && loginJson.workspaces.length > 0) {
+							setWorkspaceChoice(loginJson.workspaces[0].id);
+						}
 					}
 				});
 				return () => { alive = false; };
@@ -474,7 +561,7 @@ window.__ModuleLoader__.load({
 				setConnLine(null);
 				try {
 					const body = { baseURL: baseURL.trim(), showUsage };
-					if (apiKey.length > 0) body.apiKey = apiKey;
+					if (!draftBaseOfficial && apiKey.length > 0) body.apiKey = apiKey;
 					const { res, json } = await requestJson(API.config, {
 						method: "POST",
 						headers: { "content-type": "application/json" },
@@ -486,17 +573,123 @@ window.__ModuleLoader__.load({
 					}
 					setConfig(json);
 					setBaseURL(json.baseURL || "");
-					if (typeof json.showUsage === "boolean") announceUsageEnabled(json.showUsage);
 					setApiKey("");
+					if (typeof json.showUsage === "boolean") announceUsageEnabled(json.showUsage);
 					setConnLine({
 						ok: true,
-						text: t("save.ok", { url: json.baseURL, key: t(json.keyConfigured ? "save.keySet" : "save.keyUnset") })
+						text: t("save.ok", {
+							url: json.baseURL,
+							key: t(json.signedIn === true ? "save.signedIn" : json.keyConfigured ? "save.keySet" : "save.keyUnset")
+						})
 					});
 					loadInfo();
 				} finally {
 					setSaving(false);
 				}
 			};
+
+			// ── OpenCode account sign-in (host-owned OAuth device flow) ──
+			const startLogin = async () => {
+				setLoginBusy("start");
+				setLoginLine(null);
+				const { res, json } = await requestJson(API.loginStart, {
+					method: "POST",
+					headers: { "content-type": "application/json" },
+					body: "{}"
+				});
+				setLoginBusy("");
+				if (res.status === 0 || !json || json.ok !== true) {
+					setLoginLine({ ok: false, text: t("login.failed", { msg: String((json && json.error) || "HTTP " + res.status) }) });
+					return;
+				}
+				setLoginState(json);
+				if (json.url) {
+					try {
+						window.open(json.url, "_blank", "noopener,noreferrer");
+					} catch {
+						// popup blocked: the card still shows the clickable link
+					}
+				}
+			};
+
+			const cancelLogin = async () => {
+				setLoginBusy("cancel");
+				setLoginLine(null);
+				await requestJson(API.loginCancel, {
+					method: "POST",
+					headers: { "content-type": "application/json" },
+					body: "{}"
+				});
+				const { json } = await requestJson(API.loginStatus);
+				setLoginBusy("");
+				if (json && json.ok === true) setLoginState(json);
+			};
+
+			const chooseWorkspace = async () => {
+				if (!workspaceChoice) return;
+				setLoginBusy("workspace");
+				setLoginLine(null);
+				const { res, json } = await requestJson(API.loginWorkspace, {
+					method: "POST",
+					headers: { "content-type": "application/json" },
+					body: JSON.stringify({ workspaceId: workspaceChoice })
+				});
+				setLoginBusy("");
+				if (res.status === 0 || !json || json.ok !== true) {
+					setLoginLine({ ok: false, text: t("login.failed", { msg: String((json && json.error) || "HTTP " + res.status) }) });
+					return;
+				}
+				setLoginState(json);
+				loadInfo();
+				announceUsageRefresh();
+			};
+
+			const logoutAccount = async () => {
+				setLoginBusy("logout");
+				setLoginLine(null);
+				const { res, json } = await requestJson(API.logout, {
+					method: "POST",
+					headers: { "content-type": "application/json" },
+					body: "{}"
+				});
+				setLoginBusy("");
+				if (res.status === 0 || !json || json.ok !== true) {
+					setLoginLine({ ok: false, text: t("login.failed", { msg: String((json && json.error) || "HTTP " + res.status) }) });
+					return;
+				}
+				setLoginState(json);
+				loadInfo();
+				announceUsageRefresh();
+			};
+
+			// While the host is polling OpenCode Console, the card polls the
+			// host so it can flip to approved / workspace selection on its own.
+			const loginPhase = loginState !== null ? loginState.state : "idle";
+			const loginCode = loginState !== null ? loginState.userCode : "";
+			react.useEffect(() => {
+				if (loginPhase !== "pending") return undefined;
+				let alive = true;
+				const timer = setInterval(async () => {
+					const { json } = await requestJson(API.loginStatus);
+					if (!alive || !json || json.ok !== true) return;
+					setLoginState(json);
+					if (json.state === "approved") {
+						clearInterval(timer);
+						loadInfo();
+						announceUsageRefresh();
+					} else if (json.state === "choose_workspace" && Array.isArray(json.workspaces) && json.workspaces.length > 0) {
+						setWorkspaceChoice(json.workspaces[0].id);
+						clearInterval(timer);
+					} else if (json.state !== "pending") {
+						clearInterval(timer);
+					}
+				}, 1500);
+				return () => {
+					alive = false;
+					clearInterval(timer);
+				};
+				// eslint-disable-next-line react-hooks/exhaustive-deps
+			}, [loginPhase, loginCode]);
 
 			// The usage switch applies immediately: hide/show the sidebar widget
 			// now, then persist the flag in the background. Pressing Save is not
@@ -533,19 +726,20 @@ window.__ModuleLoader__.load({
 				setTesting(true);
 				setConnLine(null);
 				try {
-					// Test the values in the fields, not the saved ones: the
-					// question this button answers is "do these values work?",
-					// which must not depend on saving first. An empty key field
-					// means "reuse the stored credential", exactly as Save does.
+					// Test the gateway URL currently in the field against the
+					// signed-in account (or legacy key), saved or not.
+					const testBody = { baseURL: baseURL.trim() };
+					if (!draftBaseOfficial && apiKey.length > 0) testBody.apiKey = apiKey;
 					const { res, json } = await requestJson(API.test, {
 						method: "POST",
 						headers: { "content-type": "application/json" },
-						body: JSON.stringify({ baseURL: baseURL.trim(), apiKey })
+						body: JSON.stringify(testBody)
 					});
 					// Whether the fields hold values that are not saved yet. The
 					// result says so, so a passing draft test is not mistaken
 					// for a stored configuration.
-					const unsaved = baseURL.trim() !== String((config && config.baseURL) ?? "") || apiKey.length > 0;
+					const unsaved = baseURL.trim() !== String((config && config.baseURL) ?? "")
+						|| (!draftBaseOfficial && apiKey.length > 0);
 					if (res.status === 0 || !json || json.ok !== true) {
 						setConnLine({
 							ok: false,
@@ -741,7 +935,17 @@ window.__ModuleLoader__.load({
 			const fromCatalog = info && info.fromCatalog === true;
 			const stale = info && Array.isArray(info.stale) ? info.stale : [];
 			const undocumented = info && Array.isArray(info.undocumented) ? info.undocumented : [];
-			const keyConfigured = config && config.keyConfigured === true;
+			const signedIn = loginState !== null && (loginState.signedIn === true || loginState.state === "approved");
+			const legacyKeyConfigured = config !== null && config.keyConfigured === true;
+			const workspaceName = (loginState !== null && (loginState.workspaceName || loginState.workspaceId))
+				|| (config !== null && (config.workspaceName || config.workspaceId))
+				|| "";
+			const gatewayOfficial = config !== null && typeof config.gatewayOfficial === "boolean"
+				? config.gatewayOfficial
+				: !(loginState !== null && loginState.gatewayOfficial === false);
+			const draftBaseOfficial = baseURL.trim().length > 0
+				? isOfficialBaseUrl(baseURL)
+				: gatewayOfficial;
 			// The card renders one list: the gateway's live models, with the
 			// served ones checked. It arrives with the models-info payload, so
 			// there is no separate "load the list" step to take first, and no
@@ -796,7 +1000,7 @@ window.__ModuleLoader__.load({
 									t("field.baseUrl"),
 									react_jsx_runtime.jsx("span", {
 										className: "ocgp-badge",
-										children: t(keyConfigured ? "key.configured" : "key.unconfigured")
+										children: t(signedIn ? "login.signedIn" : legacyKeyConfigured ? "login.legacy" : "login.signedOut")
 									})
 								]
 							}),
@@ -812,18 +1016,21 @@ window.__ModuleLoader__.load({
 									onChange: (event) => setBaseURL(event.target.value)
 								})
 							}),
+							!draftBaseOfficial && react_jsx_runtime.jsx("div", {
+								className: "ocgp-row",
+								children: react_jsx_runtime.jsx("input", {
+									className: "ocgp-field",
+									type: "password",
+									value: apiKey,
+									placeholder: legacyKeyConfigured ? t("key.placeholderSet") : t("key.placeholderNew"),
+									"aria-label": t("key.label"),
+									disabled: saving,
+									onChange: (event) => setApiKey(event.target.value)
+								})
+							}),
 							react_jsx_runtime.jsx("div", {
 								className: "ocgp-row",
 								children: [
-									react_jsx_runtime.jsx("input", {
-										className: "ocgp-field",
-										type: "password",
-										value: apiKey,
-										placeholder: t(keyConfigured ? "key.placeholderSet" : "key.placeholderNew"),
-										"aria-label": t("key.label"),
-										disabled: saving,
-										onChange: (event) => setApiKey(event.target.value)
-									}),
 									react_jsx_runtime.jsx("button", {
 										className: "ocgp-btn ocgp-primary",
 										onClick: saveConnection,
@@ -841,9 +1048,6 @@ window.__ModuleLoader__.load({
 									})
 								]
 							}),
-							// The two buttons are independent: Save persists the
-							// fields, Test probes them as typed. Saying so removes
-							// the "must I save first?" question.
 							react_jsx_runtime.jsx("div", {
 								className: "ocgp-hint",
 								children: t("conn.hint")
@@ -851,6 +1055,135 @@ window.__ModuleLoader__.load({
 							connLine ? react_jsx_runtime.jsx("div", {
 								className: connLine.ok ? "ocgp-line ocgp-ok" : "ocgp-line ocgp-err",
 								children: connLine.text
+							}) : null
+						]
+					}),
+
+					// ── OpenCode account sign-in ──
+					react_jsx_runtime.jsx("div", {
+						className: "ocgp-section",
+						children: [
+							react_jsx_runtime.jsx("div", { className: "ocgp-login-title", children: t("login.title") }),
+							react_jsx_runtime.jsx("div", { className: "ocgp-hint", children: t("login.desc") }),
+							loginPhase === "pending" ? react_jsx_runtime.jsx("div", {
+								className: "ocgp-row",
+								children: [
+									react_jsx_runtime.jsx("div", {
+										className: "ocgp-line",
+										children: t("login.pending", { code: (loginState && loginState.userCode) || "—" })
+									}),
+									loginState && loginState.url ? react_jsx_runtime.jsx("div", {
+										className: "ocgp-line",
+										style: { wordBreak: "break-all" },
+										children: react_jsx_runtime.jsx("a", {
+											href: loginState.url,
+											target: "_blank",
+											rel: "noopener noreferrer",
+											children: loginState.url
+										})
+									}) : null,
+									react_jsx_runtime.jsx("div", { className: "ocgp-hint", children: t("login.waiting") }),
+									react_jsx_runtime.jsx("div", {
+										className: "ocgp-row",
+										children: [
+											loginState && loginState.url ? react_jsx_runtime.jsx("button", {
+												type: "button",
+												className: "ocgp-btn",
+												onClick: () => {
+													try {
+														window.open(loginState.url, "_blank", "noopener,noreferrer");
+													} catch {
+														// popup blocked: the link above remains clickable
+													}
+												},
+												children: t("login.open")
+											}) : null,
+											react_jsx_runtime.jsx("button", {
+												type: "button",
+												className: "ocgp-btn",
+												disabled: loginBusy !== "",
+												onClick: cancelLogin,
+												children: t("login.cancel")
+											})
+										]
+									})
+								]
+							}) : null,
+							loginPhase === "choose_workspace" ? react_jsx_runtime.jsx("div", {
+								className: "ocgp-row",
+								children: [
+									react_jsx_runtime.jsx("div", { className: "ocgp-line", children: t("login.choose") }),
+									react_jsx_runtime.jsx("select", {
+										className: "ocgp-field",
+										value: workspaceChoice,
+										"aria-label": t("login.choosePlaceholder"),
+										disabled: loginBusy !== "",
+										onChange: (event) => setWorkspaceChoice(event.target.value),
+										children: (loginState && Array.isArray(loginState.workspaces) ? loginState.workspaces : []).map((workspace) =>
+											react_jsx_runtime.jsx("option", { value: workspace.id, children: workspace.name && workspace.name !== workspace.id ? workspace.name + " (" + workspace.id + ")" : workspace.id }, workspace.id))
+									}),
+									react_jsx_runtime.jsx("button", {
+										type: "button",
+										className: "ocgp-btn ocgp-primary",
+										disabled: loginBusy !== "" || !workspaceChoice,
+										onClick: chooseWorkspace,
+										children: loginBusy === "workspace" ? t("login.choosing") : t("login.chooseConfirm")
+									}),
+									react_jsx_runtime.jsx("button", {
+										type: "button",
+										className: "ocgp-btn",
+										disabled: loginBusy !== "",
+										onClick: cancelLogin,
+										children: t("login.cancel")
+									})
+								]
+							}) : null,
+							loginPhase === "error" ? react_jsx_runtime.jsx("div", {
+								className: "ocgp-line ocgp-err",
+								children: t("login.failed", { msg: String((loginState && loginState.error) || "unknown error") })
+							}) : null,
+							(loginPhase === "expired" || loginPhase === "denied") ? react_jsx_runtime.jsx("div", {
+								className: "ocgp-line ocgp-err",
+								children: t(loginPhase === "denied" ? "login.denied" : "login.expired", { msg: String((loginState && loginState.error) || loginPhase) })
+							}) : null,
+							loginLine !== null ? react_jsx_runtime.jsx("div", {
+								className: loginLine.ok ? "ocgp-line ocgp-ok" : "ocgp-line ocgp-err",
+								children: loginLine.text
+							}) : null,
+							loginPhase !== "pending" && loginPhase !== "choose_workspace" ? react_jsx_runtime.jsx("div", {
+								className: "ocgp-row",
+								children: [
+									react_jsx_runtime.jsx("button", {
+										type: "button",
+										className: signedIn ? "ocgp-btn" : "ocgp-btn ocgp-primary",
+										disabled: loginBusy !== "",
+										onClick: startLogin,
+										children: loginBusy === "start" ? t("login.waiting") : signedIn ? t("login.restart") : t("login.start")
+									}),
+									signedIn ? react_jsx_runtime.jsx("span", {
+										className: "ocgp-line ocgp-ok",
+										children: workspaceName.length > 0 ? t("login.workspace", { name: workspaceName }) : t("login.approved")
+									}) : null,
+									signedIn ? react_jsx_runtime.jsx("button", {
+										type: "button",
+										className: "ocgp-btn",
+										disabled: loginBusy !== "",
+										onClick: logoutAccount,
+										children: loginBusy === "logout" ? t("login.loggingOut") : t("login.logout")
+									}) : null
+								]
+							}) : null,
+							!signedIn && legacyKeyConfigured ? react_jsx_runtime.jsx("div", {
+								className: "ocgp-hint",
+								children: t("login.legacyHint")
+							}) : null,
+							!signedIn && !legacyKeyConfigured ? react_jsx_runtime.jsx("div", {
+								className: "ocgp-hint",
+								children: t("login.signedOutHint")
+							}) : null,
+							signedIn && !gatewayOfficial ? react_jsx_runtime.jsx("div", {
+								className: "ocgp-line ocgp-warn",
+								children: t("login.customBase")
 							}) : null
 						]
 					}),
@@ -1199,8 +1532,16 @@ window.__ModuleLoader__.load({
 						setStamp((current) => current + 1);
 					}
 				};
+				const refreshListener = () => {
+					forceNext.current = true;
+					setStamp((current) => current + 1);
+				};
 				usageEnabledListeners.add(listener);
-				return () => { usageEnabledListeners.delete(listener); };
+				usageRefreshListeners.add(refreshListener);
+				return () => {
+					usageEnabledListeners.delete(listener);
+					usageRefreshListeners.delete(refreshListener);
+				};
 			}, []);
 
 			// Local "on" while the host still answers `disabled` (a brief race

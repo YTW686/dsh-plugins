@@ -185,3 +185,89 @@ export async function fetchPlanUsage({ baseURL, apiKey, timeoutMs = 15000, fetch
 	}
 	return { ok: true, ...view };
 }
+
+/** Console status endpoint that reports Go plan usage for an account session. */
+export const CONSOLE_GO_STATUS_URL = "https://opencode.ai/console/api/go/status";
+
+/**
+ * Read OpenCode Go quota with an OpenCode Console account session.
+ *
+ * Console access tokens are not API keys: the gateway's `/v1/usage` endpoint is
+ * for API keys, while an account session reads its Go meters from Console's
+ * `/console/api/go/status` with the selected workspace in `x-org-id`. The
+ * payload differs from the gateway shape:
+ *
+ *   { product: "go" | "go-plus" | "go-teams",
+ *     access: { meters: {
+ *       fiveHour: { usedMicroCents, limitMicroCents, resetsAt },
+ *       week:     { ... }, month: { ... } } } }
+ *
+ * Percentages are computed from used/limit and returned in the same
+ * `{ windows }` shape the sidebar and `/opencode-go-plus-usage` already draw.
+ *
+ * @param {object} input
+ * @param {string} input.accessToken
+ * @param {string} input.orgId - selected Console workspace id
+ * @param {number} [input.timeoutMs]
+ * @param {typeof fetch} [input.fetchImpl]
+ * @returns {Promise<{ ok: true, windows: Array<{ id: string, label: string, percent: number, status: string|null, resetsAt: string|null }> }>}
+ */
+export async function fetchConsoleGoUsage({ accessToken, orgId, timeoutMs = 15000, fetchImpl = fetch }) {
+	const token = typeof accessToken === "string" ? accessToken.trim() : "";
+	const workspace = typeof orgId === "string" ? orgId.trim() : "";
+	if (token.length === 0 || workspace.length === 0) {
+		throw usageError(401, "auth", "OpenCode account sign-in has no access token or selected workspace — sign in again on the plugin card");
+	}
+	let res;
+	try {
+		res = await fetchImpl(CONSOLE_GO_STATUS_URL, {
+			headers: {
+				accept: "application/json",
+				authorization: `Bearer ${token}`,
+				"x-org-id": workspace,
+				"user-agent": "dsh-opencode-go-plus"
+			},
+			signal: AbortSignal.timeout(timeoutMs)
+		});
+	} catch (error) {
+		throw usageError(0, "upstream", `usage request failed: ${error instanceof Error ? error.message : String(error)}`);
+	}
+	if (!res.ok) {
+		if (res.status === 401 || res.status === 403) {
+			throw usageError(res.status, "auth", "the OpenCode Console rejected the account sign-in — sign in again on the plugin card");
+		}
+		throw usageError(res.status, "upstream", `OpenCode Console usage error (HTTP ${res.status})`);
+	}
+	const payload = await res.json().catch(() => null);
+	if (payload === null || typeof payload !== "object" || Array.isArray(payload)) {
+		throw usageError(0, "shape", "OpenCode Console returned an unreadable usage response");
+	}
+	const product = typeof payload.product === "string" ? payload.product : "";
+	if (!["go", "go-plus", "go-teams"].includes(product) || payload.access === null || typeof payload.access !== "object") {
+		throw usageError(403, "entitlement", "no active OpenCode Go subscription on this workspace");
+	}
+	const meters = payload.access.meters;
+	const source = meters !== null && typeof meters === "object" && !Array.isArray(meters) ? meters : {};
+	/** @type {Array<{ id: string, label: string, percent: number, status: string|null, resetsAt: string|null }>} */
+	const windows = [];
+	for (const [id, field] of [["rolling", "fiveHour"], ["weekly", "week"], ["monthly", "month"]]) {
+		const meter = source[field];
+		if (meter === null || typeof meter !== "object" || Array.isArray(meter)) continue;
+		const used = Number(meter.usedMicroCents);
+		const limit = Number(meter.limitMicroCents);
+		if (!Number.isFinite(used) || used < 0 || !Number.isFinite(limit) || limit <= 0) continue;
+		const percent = usablePercent((used / limit) * 100);
+		if (percent === undefined) continue;
+		windows.push({
+			id,
+			label: id,
+			percent,
+			status: typeof meter.status === "string" && meter.status.length > 0 ? meter.status : percent >= 100 ? "rate-limited" : "ok",
+			resetsAt: resetInstant(meter.resetsAt)
+		});
+	}
+	if (windows.length === 0) {
+		throw usageError(0, "shape", "OpenCode Console returned no usable usage windows");
+	}
+	return { ok: true, windows };
+}

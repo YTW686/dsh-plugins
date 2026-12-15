@@ -84,6 +84,87 @@ for (const api of ["openai-completions", "openai-responses"]) {
 	}
 }
 
+for (const api of ["openai-completions", "anthropic-messages"]) {
+	test(`OAuth session uses the canonical route and workspace headers on ${api}`, async (t) => {
+		const modelId = api === "openai-completions" ? "deepseek-v4.1-flash" : "union-alpha";
+		const requests = [];
+		t.mock.method(globalThis, "fetch", async (input, init) => {
+			const request = new Request(input, init);
+			requests.push({
+				url: request.url,
+				method: request.method,
+				authorization: request.headers.get("authorization"),
+				apiKey: request.headers.get("x-api-key"),
+				org: request.headers.get("x-opencode-org-id"),
+				legacyOrg: request.headers.get("x-org-id"),
+				client: request.headers.get("x-opencode-client"),
+				requestId: request.headers.get("x-opencode-request"),
+				anthropicVersion: request.headers.get("anthropic-version"),
+				session: request.headers.get("x-opencode-session")
+			});
+			if (api === "openai-completions") {
+				return new Response(successStream(api, modelId), { headers: { "content-type": "text/event-stream" } });
+			}
+			// The header contract is what this test checks; an explicit gateway
+			// rejection ends the stream without needing a hand-written Anthropic SSE fixture.
+			return new Response(JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: "probe only" } }), {
+				status: 400,
+				headers: { "content-type": "application/json" }
+			});
+		});
+		let calls = 0;
+		const adapter = new OpenCodeGoAdapter({
+			options: () => ({
+				providerRoute: "opencode-go-plus",
+				baseURL: "https://opencode.ai/zen/go",
+				apiKeyEnv: "OPENCODE_GO_API_KEY",
+				modelSource: "selected",
+				retries: 0,
+				timeoutMs: 5000,
+				streamTimeoutMs: 5000,
+				defaultContextWindow: 4096,
+				defaultMaxTokens: 512,
+				models: [{ id: modelId, api, reasoning: false, input: ["text"] }]
+			}),
+			resolveAuth: async () => {
+				calls += 1;
+				return { kind: "oauth", apiKey: "oauth-access", orgId: "wrk_personal" };
+			}
+		});
+		const chunks = [];
+		for await (const chunk of adapter.stream({
+			provider: "opencode-go-plus",
+			model: modelId,
+			sessionId: "oauth-session",
+			messages: [{ role: "user", content: [{ type: "text", text: "hello" }] }]
+		})) chunks.push(chunk);
+		assert.equal(calls, 1);
+		assert.equal(requests.length, 1, "no retry may reuse an unsupported credential shape");
+		const request = requests[0];
+		const pathname = new URL(request.url).pathname;
+		if (api === "openai-completions") {
+			assert.equal(pathname, "/inference/go/openai/v1/chat/completions");
+			assert.equal(request.authorization, "Bearer oauth-access");
+			assert.equal(request.apiKey, null, "OpenAI wires authenticate with Authorization: Bearer");
+		} else {
+			assert.equal(pathname, "/inference/go/anthropic/v1/messages");
+			// The canonical /inference/go/anthropic route accepts the session
+			// token as x-api-key; the legacy /zen/go route rejects Bearer sessions.
+			assert.equal(request.apiKey, "oauth-access");
+			assert.equal(request.authorization, null);
+		}
+		assert.equal(request.org, "wrk_personal");
+		assert.equal(request.legacyOrg, null, "inference uses x-opencode-org-id, not the Console API x-org-id");
+		assert.equal(request.client, "dsh-opencode-go-plus");
+		assert.match(String(request.requestId), /^[0-9a-f-]{36}$/);
+		assert.equal(request.session, "oauth-session");
+		if (api === "anthropic-messages") assert.equal(request.anthropicVersion, "2023-06-01");
+		if (api === "openai-completions") {
+			assert.ok(chunks.some((chunk) => chunk.type === "block-end" && chunk.block?.type === "text" && chunk.block.text === "ok"));
+		}
+	});
+}
+
 
 test("a call without a sessionId still carries a routable session header", async () => {
 	const { OpenCodeGoAdapter } = await import("../lib/adapter.js");

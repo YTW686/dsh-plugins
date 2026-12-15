@@ -7,6 +7,7 @@ import { apply, Config, WIRE_PROTOCOLS, inject, namespace } from "../lib/index.j
 import { OpenCodeGoAdapter } from "../lib/adapter.js";
 import { catalogEntryFields, catalogIds, displayName, resolveEntry, servedEntries } from "../lib/catalog.js";
 import { SUPPORTED_PROTOCOLS, endpointFor, toPiContext, toPiModel } from "../lib/pi-wire.js";
+import { OAUTH_RECORD_KEY, OAUTH_SESSION_REF } from "../lib/auth.js";
 
 function response() {
 	return {
@@ -46,8 +47,11 @@ const MODELS_DEV_FIXTURE = {
 	}
 };
 
-function host({ credential = "secret", registered = [], models = [{ id: "deepseek-v4-flash" }], configurable = [], userSections = {}, settingsApi = "legacy" } = {}) {
+function host({ credential = "secret", oauthSession = null, oauthRecordMode = false, baseURL = "https://gateway.example.test/v1", registered = [], models = [{ id: "deepseek-v4-flash" }], configurable = [], userSections = {}, settingsApi = "legacy" } = {}) {
 	storedCredentials = [];
+	let oauthRaw = oauthSession === null ? null : JSON.stringify(oauthSession);
+	let oauthRecord = oauthSession === null ? undefined : { kind: "grant", payload: structuredClone(oauthSession) };
+	let recordLock = Promise.resolve();
 	// The mount fetches metadata in the background. Answer models.dev locally so
 	// tests are hermetic and stored entries pick up their wire protocol, while
 	// forwarding every gateway call to whatever fetch the test installed (or the
@@ -78,7 +82,7 @@ function host({ credential = "secret", registered = [], models = [{ id: "deepsee
 	let sectionHooks = null;
 	const userSection = {
 		providerRoute: "opencode-go",
-		baseURL: "https://gateway.example.test/v1",
+		baseURL,
 		models
 	};
 	let editorConfig = structuredClone(userSection);
@@ -167,8 +171,37 @@ function host({ credential = "secret", registered = [], models = [{ id: "deepsee
 			for (const name of names) run(services.get(name));
 		},
 		credentials: {
-			async resolve() { return credential === null ? undefined : { value: credential }; },
-			async set(ref, value) { storedCredentials.push([ref, value]); }
+			async resolve(ref) {
+				if (ref === OAUTH_SESSION_REF) return oauthRaw === null ? undefined : { value: oauthRaw };
+				return credential === null ? undefined : { value: credential };
+			},
+			async set(ref, value) {
+				storedCredentials.push([ref, value]);
+				if (ref === OAUTH_SESSION_REF) oauthRaw = value;
+			},
+			async unset(ref) {
+				storedCredentials.push(["unset", ref]);
+				if (ref === OAUTH_SESSION_REF) oauthRaw = null;
+			},
+			...(oauthRecordMode ? {
+				async readRecord(key) { return key === OAUTH_RECORD_KEY ? oauthRecord : undefined; },
+				async deleteRecord(key) {
+					storedCredentials.push(["deleteRecord", key]);
+					if (key === OAUTH_RECORD_KEY) oauthRecord = undefined;
+				},
+				async modifyRecord(key, mutate) {
+					const previous = recordLock;
+					let release;
+					recordLock = new Promise((resolve) => { release = resolve; });
+					await previous;
+					try {
+						if (key !== OAUTH_RECORD_KEY) return undefined;
+						const next = await mutate(oauthRecord);
+						if (next !== undefined) oauthRecord = next;
+						return oauthRecord;
+					} finally { release(); }
+				}
+			} : {})
 		},
 		logger: { warn(...args) { warnings.push(args.join(" ")); }, error(...args) { warnings.push("ERROR " + args.map((a) => (a && a.message) || a).join(" ")); } },
 		llm: {
@@ -241,6 +274,8 @@ function host({ credential = "secret", registered = [], models = [{ id: "deepsee
 	return {
 		routes, commands, updates, adapters, directory, discoveries, replaced, warnings, configEdits, presentations,
 		settings: ctx.settings,
+		get oauthRecord() { return oauthRecord; },
+		get oauthRaw() { return oauthRaw; },
 		/** Restore `globalThis.fetch`, so a later test never inherits this mock. */
 		dispose() { globalThis.fetch = previousFetch; }
 	};
@@ -1299,7 +1334,11 @@ async function mountCardWithCandidates(data) {
 			head: { appendChild() {} }
 		},
 		// the bundle runs inside its own vm context and needs the mocked fetch
-		fetch: (...args) => globalThis.fetch(...args)
+		fetch: (...args) => globalThis.fetch(...args),
+		setInterval: (...args) => globalThis.setInterval(...args),
+		clearInterval: (timer) => globalThis.clearInterval(timer),
+		setTimeout: (...args) => globalThis.setTimeout(...args),
+		clearTimeout: (timer) => globalThis.clearTimeout(timer)
 	};
 	vm.runInNewContext(source, context);
 	/** The committed selection; mutating it models a real settings write. */
@@ -1322,11 +1361,35 @@ async function mountCardWithCandidates(data) {
 			};
 		}
 		if (url.endsWith("/remove-route")) return { ok: true, removed: "opencode-go", remaining: [] };
+		if (url.endsWith("/login/status")) {
+			return data.loginStatus ?? { ok: true, state: "idle", signedIn: false, keyConfigured: false, gatewayOfficial: true };
+		}
+		if (url.endsWith("/login/start")) {
+			return data.loginStart ?? {
+				ok: true, state: "pending", userCode: "ABCD-EFGH",
+				url: "https://opencode.ai/console/device?user_code=ABCD-EFGH&client_id=oac_plugin",
+				expiresAt: Date.now() + 600000
+			};
+		}
+		if (url.endsWith("/login/cancel")) {
+			return data.loginCancel ?? { ok: true, state: "idle", signedIn: false, keyConfigured: false, gatewayOfficial: true };
+		}
+		if (url.endsWith("/login/workspace")) {
+			const chosen = init?.body ? JSON.parse(init.body).workspaceId : "";
+			return data.loginWorkspace ?? {
+				ok: true, state: "approved", signedIn: true, keyConfigured: false, gatewayOfficial: true,
+				workspaceId: chosen, workspaceName: chosen
+			};
+		}
+		if (url.endsWith("/logout")) {
+			return { ok: true, state: "idle", signedIn: false, keyConfigured: false, gatewayOfficial: true };
+		}
 		if (url.endsWith("/config")) {
 			return {
-				ok: true, baseURL: "https://example.test/v1",
+				ok: true, baseURL: "https://opencode.ai/zen/go",
 				apiKeyEnv: "OPENCODE_GO_API_KEY", keyConfigured: true, modelSource: "selected",
-				showUsage: true
+				gatewayOfficial: true, showUsage: true,
+				...(data.config ?? {})
 			};
 		}
 		// echo the committed ids so a test can assert exactly what was written,
@@ -1697,7 +1760,7 @@ test("the counter tracks selection against the full list", async () => {
 	assert.match(counter(), /3 \/ 4 selected · 2 shown/);
 });
 
-test("the card renders with the connection and model controls", async () => {
+test("the card renders with the connection, account sign-in and model controls", async () => {
 	const source = await readFile(new URL("../lib/client.js", import.meta.url), "utf8");
 	let registration;
 	const context = {
@@ -1740,13 +1803,15 @@ test("the card renders with the connection and model controls", async () => {
 		for (const value of Object.values(node.props || {})) walk(value);
 	};
 	walk(tree);
-	assert.deepEqual(inputs, ["Gateway URL", "API key", "Show plan usage in the sidebar"]);
+	assert.deepEqual(inputs, ["Gateway URL", "Show plan usage in the sidebar"]);
+	assert.equal(inputs.includes("API key"), false, "the card no longer asks for a manually managed API key");
 	// the apply button only appears once candidates are fetched
-	assert.deepEqual(buttons, ["Save", "Test connection", "Refresh list", "Check model availability"]);
+	assert.deepEqual(buttons, ["Save", "Test connection", "Sign in to OpenCode", "Refresh list", "Check model availability"]);
 	// and the line that answers "must I save before testing?"
 	const hints = findAll(tree, (node) => typeof node.props?.children === "string"
-		&& node.props.children.includes("saving first is not required"));
+		&& node.props.children.includes("saved or not"));
 	assert.equal(hints.length, 1, "the Save/Test hint must be rendered");
+	assert.ok(findAll(tree, (node) => node.props?.children === "OpenCode account sign-in").length > 0, "the sign-in section must be rendered");
 });
 
 test("the card warns about an enabled model the catalog dropped", async () => {
@@ -1925,16 +1990,15 @@ test("the card refuses to remove while the selection has unapplied edits", async
 	}
 });
 
-test("the card's Test connection sends the typed values and says they are unsaved", async () => {
+test("the card's Test connection tests the draft gateway URL with the stored sign-in", async () => {
 	const card = await mountCardWithCandidates({ candidates: CANDIDATES, configured: ["glm-5.3-flash", "omen-alpha"] });
 	try {
 		const inputs = findAll(card.tree, (node) => node.type === "input");
 		const urlInput = inputs.find((node) => node.props["aria-label"] === "Gateway URL");
-		const keyInput = inputs.find((node) => node.props["aria-label"] === "API key");
-		assert.ok(urlInput && keyInput, "both connection fields must be present");
-		// type a new gateway and a new key, as a user would before saving
+		assert.ok(urlInput, "the gateway field must be present");
+		assert.equal(inputs.some((node) => node.props["aria-label"] === "API key"), false, "no API-key field is rendered");
+		// type a new gateway, as a user would before saving
 		urlInput.props.onChange({ target: { value: "https://draft.example.net/v1" } });
-		keyInput.props.onChange({ target: { value: "sk-typed" } });
 		await settle();
 
 		card.calls.length = 0;
@@ -1944,10 +2008,9 @@ test("the card's Test connection sends the typed values and says they are unsave
 		const testCall = card.calls.find((call) => call.url.endsWith("/test"));
 		assert.ok(testCall, "Test connection must POST to the test route");
 		assert.equal(testCall.method, "POST");
-		// the values on screen are the ones tested — the whole point of the fix
+		// the draft URL is tested without asking the browser for any key material
 		assert.deepEqual(JSON.parse(testCall.body), {
-			baseURL: "https://draft.example.net/v1",
-			apiKey: "sk-typed"
+			baseURL: "https://draft.example.net/v1"
 		});
 
 		// and the result says so, so a pass on unsaved values is not mistaken
@@ -2410,5 +2473,541 @@ test("the widget's Refresh button forces a fresh host read", async () => {
 		assert.equal(usageCall?.method, "POST", "a pressed Refresh must bypass the host cache");
 	} finally {
 		pair.dispose();
+	}
+});
+
+function mutationRoute(routes, path, body = {}) {
+	const res = response();
+	return Promise.resolve(routes.get(path).handler({
+		method: "POST",
+		headers: { "content-type": "application/json" },
+		on(ev, fn) {
+			if (ev === "data") fn(Buffer.from(JSON.stringify(body)));
+			if (ev === "end") fn();
+		}
+	}, res)).then(() => res);
+}
+
+async function waitFor(check, timeoutMs = 3500) {
+	const started = Date.now();
+	while (Date.now() - started < timeoutMs) {
+		if (await check()) return;
+		await new Promise((resolve) => setTimeout(resolve, 40));
+	}
+	throw new Error("timed out waiting for sign-in state");
+}
+
+function consoleAuthMock(t, { workspaces = [{ id: "wrk_personal", name: "Personal" }], interval = 1 } = {}) {
+	const calls = [];
+	t.mock.method(globalThis, "fetch", async (input, init) => {
+		const request = new Request(input, init);
+		const pathname = new URL(request.url).pathname;
+		const body = request.method === "POST" ? await request.json().catch(() => ({})) : undefined;
+		calls.push({ pathname, body });
+		const json = (value, status = 200) => new Response(JSON.stringify(value), { status, headers: { "content-type": "application/json" } });
+		if (pathname === "/console/auth/oauth/register") {
+			assert.equal(body.client_name, "dsh-opencode-go-plus");
+			return json({ client_id: "oac_plugin", client_name: "dsh-opencode-go-plus" }, 201);
+		}
+		if (pathname === "/console/auth/device/code") {
+			return json({
+				device_code: "device-secret",
+				user_code: "ABCD-EFGH",
+				verification_uri: "/console/device",
+				verification_uri_complete: "/console/device?user_code=ABCD-EFGH&client_id=oac_plugin",
+				expires_in: 600,
+				interval
+			});
+		}
+		if (pathname === "/console/auth/device/token") {
+			if (body.grant_type === "refresh_token") {
+				return json({ access_token: "refreshed-access", refresh_token: "refreshed-refresh", expires_in: 3600 });
+			}
+			return json({ access_token: "approved-access", refresh_token: "approved-refresh", expires_in: 3600 });
+		}
+		if (pathname === "/console/api/user/workspaces") return json(workspaces);
+		if (pathname === "/console/auth/oauth/revoke") return json({});
+		throw new Error(`unexpected auth test request ${request.method} ${request.url}`);
+	});
+	return calls;
+}
+
+test("account sign-in registers its own OAuth client, approves in the browser and stores a grant record", async (t) => {
+	const calls = consoleAuthMock(t);
+	const mounted = host({ credential: null, oauthRecordMode: true, baseURL: "https://opencode.ai/zen/go" });
+	try {
+		const startRes = await mutationRoute(mounted.routes, "/dsh-opencode-go-plus/login/start", {});
+		assert.equal(startRes.statusCode, 200);
+		const started = JSON.parse(startRes.body);
+		assert.equal(started.ok, true);
+		assert.equal(started.state, "pending");
+		assert.equal(started.userCode, "ABCD-EFGH");
+		assert.match(started.url, /^https:\/\/opencode\.ai\/console\/device\?/);
+		// secrets must stay host-side: the browser receives only public device metadata
+		for (const secret of ["device-secret", "device_code", "approved-access", "approved-refresh"]) {
+			assert.equal(startRes.body.includes(secret), false, `${secret} must not cross to the browser`);
+		}
+		assert.equal(calls.some((call) => call.pathname === "/console/auth/oauth/register"), true);
+		assert.deepEqual(calls.find((call) => call.pathname === "/console/auth/device/code").body, {
+			client_id: "oac_plugin",
+			supports_org_scope: false
+		});
+
+		await waitFor(async () => {
+			const statusRes = response();
+			await mounted.routes.get("/dsh-opencode-go-plus/login/status").handler({}, statusRes);
+			const status = JSON.parse(statusRes.body);
+			return status.state !== "pending";
+		});
+		const statusRes = response();
+		await mounted.routes.get("/dsh-opencode-go-plus/login/status").handler({}, statusRes);
+		const status = JSON.parse(statusRes.body);
+		assert.equal(status.ok, true);
+		assert.equal(status.signedIn, true);
+		assert.equal(status.keyConfigured, false);
+		assert.equal(status.authMode, "oauth");
+		assert.equal(status.workspaceId, "wrk_personal");
+		assert.equal(status.workspaceName, "Personal");
+		assert.equal(statusRes.body.includes("approved-access"), false);
+		assert.equal(mounted.oauthRecord.kind, "grant");
+		assert.equal(mounted.oauthRecord.payload.accessToken, "approved-access");
+		assert.equal(mounted.oauthRecord.payload.refreshToken, "approved-refresh");
+		assert.equal(mounted.oauthRecord.payload.orgId, "wrk_personal");
+		assert.equal(mounted.oauthRecord.payload.orgName, "Personal");
+		assert.equal(mounted.oauthRecord.payload.clientId, "oac_plugin");
+		assert.equal(mounted.oauthRaw, null, "DSH 0.3 uses the grant record, not a legacy credential ref");
+	} finally {
+		mounted.dispose();
+	}
+});
+
+test("multiple workspaces require an explicit choice before the sign-in is stored", async (t) => {
+	const calls = consoleAuthMock(t, {
+		workspaces: [
+			{ id: "wrk_personal", name: "Personal" },
+			{ id: "wrk_team", name: "Team" }
+		]
+	});
+	const mounted = host({ credential: null, oauthRecordMode: true, baseURL: "https://opencode.ai/zen/go" });
+	try {
+		const startRes = await mutationRoute(mounted.routes, "/dsh-opencode-go-plus/login/start", {});
+		assert.equal(JSON.parse(startRes.body).state, "pending");
+		await waitFor(async () => {
+			const statusRes = response();
+			await mounted.routes.get("/dsh-opencode-go-plus/login/status").handler({}, statusRes);
+			return JSON.parse(statusRes.body).state !== "pending";
+		});
+		assert.equal(mounted.oauthRecord, undefined, "tokens must not be stored before a workspace is chosen");
+		const chooseRes = response();
+		await mounted.routes.get("/dsh-opencode-go-plus/login/status").handler({}, chooseRes);
+		const choosing = JSON.parse(chooseRes.body);
+		assert.deepEqual(choosing.workspaces, [{ id: "wrk_personal", name: "Personal" }, { id: "wrk_team", name: "Team" }]);
+		assert.equal(chooseRes.body.includes("approved-access"), false);
+
+		const invalid = await mutationRoute(mounted.routes, "/dsh-opencode-go-plus/login/workspace", { workspaceId: "wrk_other" });
+		assert.equal(invalid.statusCode, 400);
+		const picked = await mutationRoute(mounted.routes, "/dsh-opencode-go-plus/login/workspace", { workspaceId: "wrk_team" });
+		assert.equal(picked.statusCode, 200);
+		const done = JSON.parse(picked.body);
+		assert.equal(done.ok, true);
+		assert.equal(done.state, "approved");
+		assert.equal(done.signedIn, true);
+		assert.equal(done.workspaceId, "wrk_team");
+		assert.equal(done.workspaceName, "Team");
+		assert.equal(mounted.oauthRecord.payload.orgId, "wrk_team");
+		assert.equal(mounted.oauthRecord.payload.orgName, "Team");
+		// the chosen workspace is the one billed on the gateway
+		assert.equal(calls.some((call) => call.pathname === "/console/api/user/workspaces"), true);
+	} finally {
+		mounted.dispose();
+	}
+});
+
+test("logout revokes both tokens and clears the persisted sign-in", async (t) => {
+	const revocations = [];
+	t.mock.method(globalThis, "fetch", async (input, init) => {
+		const request = new Request(input, init);
+		if (request.url.endsWith("/auth/oauth/revoke")) {
+			revocations.push(await request.json());
+			return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
+		}
+		throw new Error(`unexpected logout request ${request.url}`);
+	});
+	const live = {
+		version: 1, clientId: "oac_plugin", accessToken: "access-1", refreshToken: "refresh-1",
+		expiresAt: Date.now() + 3_600_000, refreshAt: Date.now() + 3_000_000,
+		orgId: "wrk_personal", orgName: "Personal"
+	};
+	const mounted = host({ credential: null, oauthRecordMode: true, oauthSession: live });
+	try {
+		const logoutRes = await mutationRoute(mounted.routes, "/dsh-opencode-go-plus/logout", {});
+		assert.equal(logoutRes.statusCode, 200);
+		const body = JSON.parse(logoutRes.body);
+		assert.equal(body.ok, true);
+		assert.equal(body.signedIn, false);
+		assert.equal(mounted.oauthRecord, undefined);
+		assert.deepEqual(revocations, [
+			{ token: "access-1", client_id: "oac_plugin" },
+			{ token: "refresh-1", client_id: "oac_plugin" }
+		]);
+	} finally {
+		mounted.dispose();
+	}
+});
+
+test("an OAuth session refreshes once and uses Console usage plus canonical gateway routes", async (t) => {
+	const seen = [];
+	const usagePayload = {
+		product: "go",
+		access: {
+			meters: {
+				fiveHour: { usedMicroCents: 12_000_000, limitMicroCents: 100_000_000, resetsAt: "2026-12-15T20:00:00Z" },
+				week: { usedMicroCents: 4_000_000, limitMicroCents: 100_000_000, resetsAt: "2026-12-21T00:00:00Z" },
+				month: { usedMicroCents: 22_000_000, limitMicroCents: 100_000_000, resetsAt: "2027-01-01T00:00:00Z" }
+			}
+		}
+	};
+	const json = (value, status = 200) => new Response(JSON.stringify(value), { status, headers: { "content-type": "application/json" } });
+	t.mock.method(globalThis, "fetch", async (input, init) => {
+		const request = new Request(input, init);
+		const u = request.url;
+		const headers = Object.fromEntries(request.headers.entries());
+		if (u.endsWith("/console/auth/device/token")) {
+			const body = await request.json();
+			seen.push({ kind: "refresh", body });
+			return json({ access_token: "new-access", refresh_token: "new-refresh", expires_in: 3600 });
+		}
+		if (u.endsWith("/console/api/go/status")) {
+			seen.push({ kind: "usage", headers });
+			return json(usagePayload);
+		}
+		if (request.method === "GET" && new URL(u).pathname.endsWith("/models")) {
+			assert.equal(headers.authorization, undefined, "the public model listing needs no account token");
+			return json({ data: [{ id: "glm-5.3-flash" }, { id: "union-alpha" }] });
+		}
+		if (request.method === "POST") {
+			const body = await request.json();
+			seen.push({ kind: "probe", url: u, headers, body });
+			return json({ error: { type: "invalid_request_error", message: "messages must not be empty" } }, 400);
+		}
+		throw new Error(`unexpected gateway request ${request.method} ${u}`);
+	});
+	const expired = {
+		version: 1, clientId: "oac_plugin", accessToken: "old-access", refreshToken: "old-refresh",
+		expiresAt: Date.now() - 1000, refreshAt: Date.now() - 2000,
+		orgId: "wrk_personal", orgName: "Personal"
+	};
+	const mounted = host({
+		credential: null,
+		oauthRecordMode: true,
+		baseURL: "https://opencode.ai/zen/go",
+		oauthSession: expired,
+		models: [
+			{ id: "glm-5.3-flash", api: "openai-completions" },
+			{ id: "union-alpha", api: "anthropic-messages" }
+		]
+	});
+	try {
+		const usageRes = response();
+		await mounted.routes.get("/dsh-opencode-go-plus/usage").handler({ method: "GET" }, usageRes);
+		const usage = JSON.parse(usageRes.body);
+		assert.equal(usageRes.statusCode, 200);
+		assert.equal(usage.ok, true);
+		assert.deepEqual(usage.windows.map((window) => window.id), ["rolling", "weekly", "monthly"]);
+		assert.deepEqual(usage.windows.map((window) => window.percent), [12, 4, 22]);
+
+		const testRes = await mutationRoute(mounted.routes, "/dsh-opencode-go-plus/test", { baseURL: "https://opencode.ai/zen/go" });
+		const tested = JSON.parse(testRes.body);
+		assert.equal(tested.ok, true);
+		assert.equal(tested.checks.length, 2);
+
+		const checkRes = await mutationRoute(mounted.routes, "/dsh-opencode-go-plus/models-check", {});
+		assert.equal(JSON.parse(checkRes.body).ok, true);
+
+		const infoRes = response();
+		await mounted.routes.get("/dsh-opencode-go-plus/models-info").handler({}, infoRes);
+		const info = JSON.parse(infoRes.body);
+		assert.equal(info.ok, true);
+		assert.equal(info.signedIn, true);
+		assert.equal(info.authMode, "oauth");
+		assert.equal(info.keyConfigured, false);
+		assert.deepEqual(info.candidates.map((candidate) => candidate.id), ["glm-5.3-flash", "union-alpha"]);
+
+		const commandResult = await mounted.commands.get("opencode-go-plus-usage").handler();
+		assert.equal(commandResult.kind, "success");
+
+		const refreshes = seen.filter((call) => call.kind === "refresh");
+		assert.equal(refreshes.length, 1, "all operations share the rotated session");
+		assert.deepEqual(refreshes[0].body, {
+			client_id: "oac_plugin",
+			grant_type: "refresh_token",
+			refresh_token: "old-refresh"
+		});
+		assert.equal(mounted.oauthRecord.payload.accessToken, "new-access");
+		assert.equal(mounted.oauthRecord.payload.refreshToken, "new-refresh");
+
+		const usageCalls = seen.filter((call) => call.kind === "usage");
+		assert.ok(usageCalls.length >= 2, "the route and the chat command both read quota");
+		for (const call of usageCalls) {
+			assert.equal(call.headers.authorization, "Bearer new-access");
+			assert.equal(call.headers["x-org-id"], "wrk_personal");
+			assert.equal(call.headers["x-opencode-org-id"], undefined, "Console API calls use x-org-id");
+		}
+		const probes = seen.filter((call) => call.kind === "probe");
+		const openai = probes.find((call) => new URL(call.url).pathname.endsWith("/inference/go/openai/v1/chat/completions"));
+		const anthropic = probes.find((call) => new URL(call.url).pathname.endsWith("/inference/go/anthropic/v1/messages"));
+		assert.ok(openai && anthropic, "both wire protocols must be probed");
+		assert.equal(openai.headers.authorization, "Bearer new-access");
+		assert.equal(openai.headers["x-api-key"], undefined);
+		assert.equal(anthropic.headers["x-api-key"], "new-access");
+		assert.equal(anthropic.headers.authorization, undefined);
+		for (const probe of [openai, anthropic]) {
+			assert.equal(probe.headers["x-opencode-org-id"], "wrk_personal");
+			assert.equal(probe.headers["x-org-id"], undefined, "inference calls use x-opencode-org-id");
+			assert.equal(probe.headers["x-opencode-client"], "dsh-opencode-go-plus");
+			assert.match(String(probe.headers["x-opencode-request"]), /^[0-9a-f-]{36}$/);
+		}
+		assert.equal(anthropic.headers["anthropic-version"], "2023-06-01");
+	} finally {
+		mounted.dispose();
+	}
+});
+
+test("account tokens are never sent to a custom relay; it falls back to the legacy key or refuses", async (t) => {
+	const seen = [];
+	t.mock.method(globalThis, "fetch", async (input, init) => {
+		const request = new Request(input, init);
+		const headers = Object.fromEntries(request.headers.entries());
+		seen.push({ url: request.url, headers });
+		if (request.url.endsWith("/v1/usage")) {
+			return new Response(JSON.stringify({ usage: { rolling: { status: "ok", percent: 1, resetsAt: "2026-12-15T20:00:00Z" } } }), {
+				status: 200,
+				headers: { "content-type": "application/json" }
+			});
+		}
+		throw new Error(`unexpected relay request ${request.url}`);
+	});
+	const live = {
+		version: 1, clientId: "oac_plugin", accessToken: "oauth-secret-access", refreshToken: "oauth-secret-refresh",
+		expiresAt: Date.now() + 3_600_000, refreshAt: Date.now() + 3_000_000,
+		orgId: "wrk_personal", orgName: "Personal"
+	};
+	// With a legacy key, a custom relay keeps working with that key and never
+	// sees the account bearer token or workspace header.
+	const withLegacy = host({ credential: "sk-legacy", baseURL: "https://relay.example.test/v1", oauthSession: live });
+	try {
+		const usageRes = response();
+		await withLegacy.routes.get("/dsh-opencode-go-plus/usage").handler({ method: "GET" }, usageRes);
+		assert.equal(JSON.parse(usageRes.body).ok, true);
+		assert.equal(seen.length, 1);
+		assert.equal(seen[0].url, "https://relay.example.test/v1/usage");
+		assert.equal(seen[0].headers.authorization, "Bearer sk-legacy");
+		assert.equal(seen[0].headers["x-org-id"], undefined);
+		const configRes = response();
+		await withLegacy.routes.get("/dsh-opencode-go-plus/config").handler({ method: "GET" }, configRes);
+		const configured = JSON.parse(configRes.body);
+		assert.equal(configured.signedIn, true);
+		assert.equal(configured.gatewayOfficial, false);
+		assert.equal(configured.authMode, "apiKey");
+	} finally {
+		withLegacy.dispose();
+	}
+
+	// Without a legacy key, the plugin explains the restriction instead of
+	// leaking the account token to an arbitrary host.
+	seen.length = 0;
+	const withoutLegacy = host({ credential: null, baseURL: "https://relay.example.test/v1", oauthSession: live });
+	try {
+		const usageRes = response();
+		await withoutLegacy.routes.get("/dsh-opencode-go-plus/usage").handler({ method: "GET" }, usageRes);
+		assert.equal(usageRes.statusCode, 502);
+		assert.match(JSON.parse(usageRes.body).error, /only sent to the official gateway/);
+		assert.equal(seen.length, 0, "no request carrying an OAuth token may reach the relay");
+	} finally {
+		withoutLegacy.dispose();
+	}
+});
+
+test("the card shows a signed-in account without rendering any API key field", async () => {
+	const card = await mountCardWithCandidates({
+		candidates: CANDIDATES,
+		configured: ["glm-5.3-flash"],
+		loginStatus: {
+			ok: true, state: "idle", signedIn: true, keyConfigured: false, gatewayOfficial: true,
+			workspaceId: "wrk_personal", workspaceName: "Personal"
+		}
+	});
+	try {
+		assert.ok(buttonByLabel(card.tree, "Sign in again"), "a signed-in account offers re-authentication");
+		assert.ok(buttonByLabel(card.tree, "Sign out"), "a signed-in account can be signed out");
+		assert.equal(buttonByLabel(card.tree, "Sign in to OpenCode"), undefined);
+		const texts = findAll(card.tree, (node) => typeof node.props?.children === "string").map((node) => node.props.children);
+		assert.ok(texts.some((line) => line.includes("Current workspace: Personal")), "the selected workspace is shown");
+		assert.equal(texts.some((line) => /legacy API key/i.test(line) && /configured and model calls still work/.test(line)), false);
+		const inputs = findAll(card.tree, (node) => node.type === "input");
+		assert.equal(inputs.some((node) => node.props["aria-label"] === "API key" || node.props.type === "password"), false);
+	} finally {
+		card.restoreFetch();
+	}
+});
+
+test("the card starts browser sign-in and renders the device code and approval link", async () => {
+	const card = await mountCardWithCandidates({ candidates: CANDIDATES, configured: ["glm-5.3-flash"] });
+	try {
+		card.calls.length = 0;
+		buttonByLabel(card.tree, "Sign in to OpenCode").props.onClick();
+		await settle();
+		const startCall = card.calls.find((call) => call.url.endsWith("/login/start"));
+		assert.ok(startCall, "the button must call the host sign-in route");
+		assert.equal(startCall.method, "POST");
+		const texts = findAll(card.tree, (node) => typeof node.props?.children === "string").map((node) => node.props.children);
+		assert.ok(texts.some((line) => line.includes("ABCD-EFGH")), "the device code is shown");
+		const link = findAll(card.tree, (node) => node.type === "a" && String(node.props.href).startsWith("https://opencode.ai/console/device"))[0];
+		assert.ok(link, "the approval link is shown as a clickable alternative to the popup");
+		assert.ok(buttonByLabel(card.tree, "Open authorization page"));
+		assert.ok(buttonByLabel(card.tree, "Cancel sign-in"));
+	} finally {
+		// unmount clears the host-status polling interval started by the pending state
+		if (typeof card.unmount === "function") card.unmount();
+		card.restoreFetch();
+	}
+});
+
+test("the card asks which workspace to bill when the account has more than one", async () => {
+	const card = await mountCardWithCandidates({
+		candidates: CANDIDATES,
+		configured: ["glm-5.3-flash"],
+		loginStatus: {
+			ok: true, state: "choose_workspace", signedIn: false, keyConfigured: false, gatewayOfficial: true,
+			workspaces: [{ id: "wrk_personal", name: "Personal" }, { id: "wrk_team", name: "Team" }]
+		}
+	});
+	try {
+		const select = findAll(card.tree, (node) => node.type === "select")[0];
+		assert.ok(select, "a workspace picker must be rendered");
+		assert.deepEqual(select.props.children.map((option) => option.props.value), ["wrk_personal", "wrk_team"]);
+		select.props.onChange({ target: { value: "wrk_team" } });
+		await settle();
+		card.calls.length = 0;
+		buttonByLabel(card.tree, "Use this workspace").props.onClick();
+		await settle();
+		await settle();
+		const picked = card.calls.find((call) => call.url.endsWith("/login/workspace"));
+		assert.ok(picked, "confirming must call the workspace route");
+		assert.deepEqual(JSON.parse(picked.body), { workspaceId: "wrk_team" });
+		const texts = findAll(card.tree, (node) => typeof node.props?.children === "string").map((node) => node.props.children);
+		assert.ok(texts.some((line) => line.includes("Current workspace: wrk_team")));
+		assert.ok(buttonByLabel(card.tree, "Sign out"));
+	} finally {
+		card.restoreFetch();
+	}
+});
+
+test("cancelling while /login/start is in flight does not revert login state to pending", async (t) => {
+	let enteredDeviceCode;
+	const waitDeviceCode = new Promise((resolve) => { enteredDeviceCode = resolve; });
+	let releaseDeviceCode;
+	const blockDeviceCode = new Promise((resolve) => { releaseDeviceCode = resolve; });
+	t.mock.method(globalThis, "fetch", async (input, init) => {
+		const request = new Request(input, init);
+		const pathname = new URL(request.url).pathname;
+		const json = (value, status = 200) => new Response(JSON.stringify(value), { status, headers: { "content-type": "application/json" } });
+		if (pathname === "/console/auth/oauth/register") {
+			return json({ client_id: "oac_plugin", client_name: "dsh-opencode-go-plus" }, 201);
+		}
+		if (pathname === "/console/auth/device/code") {
+			enteredDeviceCode();
+			await blockDeviceCode;
+			return json({
+				device_code: "device-secret",
+				user_code: "ABCD-EFGH",
+				verification_uri: "/console/device",
+				verification_uri_complete: "/console/device?user_code=ABCD-EFGH&client_id=oac_plugin",
+				expires_in: 600,
+				interval: 1
+			});
+		}
+		throw new Error(`unexpected auth request ${pathname}`);
+	});
+
+	const mounted = host({ credential: null, oauthRecordMode: true, baseURL: "https://opencode.ai/zen/go" });
+	try {
+		const startPromise = mutationRoute(mounted.routes, "/dsh-opencode-go-plus/login/start", {});
+		await waitDeviceCode;
+		const cancelRes = await mutationRoute(mounted.routes, "/dsh-opencode-go-plus/login/cancel", {});
+		assert.equal(cancelRes.statusCode, 200);
+		assert.equal(JSON.parse(cancelRes.body).state, "idle");
+
+		releaseDeviceCode();
+		const startRes = await startPromise;
+		assert.equal(startRes.statusCode, 200);
+		assert.equal(JSON.parse(startRes.body).state, "idle");
+
+		const statusRes = response();
+		await mounted.routes.get("/dsh-opencode-go-plus/login/status").handler({ method: "GET" }, statusRes);
+		assert.equal(JSON.parse(statusRes.body).state, "idle");
+	} finally {
+		mounted.dispose();
+	}
+});
+
+test("uppercase OAuth refresh errors classify as MISSING_CREDENTIAL and HTTP 401 on /usage", async (t) => {
+	t.mock.method(globalThis, "fetch", async (input, init) => {
+		const request = new Request(input, init);
+		const pathname = new URL(request.url).pathname;
+		if (pathname === "/console/auth/device/token") {
+			return new Response(JSON.stringify({ error: "INVALID_GRANT", error_description: "Refresh token revoked" }), {
+				status: 400,
+				headers: { "content-type": "application/json" }
+			});
+		}
+		throw new Error(`unexpected request ${pathname}`);
+	});
+
+	const stale = {
+		clientId: "oac_plugin",
+		accessToken: "stale-access",
+		refreshToken: "stale-refresh",
+		expiresAt: Date.now() - 60_000,
+		refreshAt: Date.now() - 60_000,
+		orgId: "wrk_personal",
+		orgName: "Personal"
+	};
+	const mounted = host({ credential: null, oauthRecordMode: true, baseURL: "https://opencode.ai/zen/go", oauthSession: stale });
+	try {
+		await assert.rejects(async () => {
+			for await (const _chunk of mounted.adapters[0].adapter.stream({ model: "deepseek-v4-flash" })) {
+				// never yields
+			}
+		}, (error) => error?.code === "MISSING_CREDENTIAL");
+
+		const usageRes = response();
+		await mounted.routes.get("/dsh-opencode-go-plus/usage").handler({ method: "GET" }, usageRes);
+		assert.equal(usageRes.statusCode, 401);
+		assert.equal(JSON.parse(usageRes.body).ok, false);
+	} finally {
+		mounted.dispose();
+	}
+});
+
+test("the card renders a password key input only for custom relay URLs", async () => {
+	const card = await mountCardWithCandidates({
+		candidates: CANDIDATES,
+		configured: ["glm-5.3-flash"],
+		config: { baseURL: "https://relay.example.test/v1", gatewayOfficial: false, keyConfigured: true },
+		loginStatus: { ok: true, state: "idle", signedIn: false, keyConfigured: true, gatewayOfficial: false }
+	});
+	try {
+		let keyInputs = findAll(card.tree, (node) => node.type === "input" && node.props.type === "password" && node.props["aria-label"] === "API key");
+		assert.equal(keyInputs.length, 1, "custom relay must expose the legacy API key input");
+
+		const urlInput = findAll(card.tree, (node) => node.type === "input").find((node) => node.props["aria-label"] === "Gateway URL");
+		urlInput.props.onChange({ target: { value: "https://opencode.ai/zen/go" } });
+		await settle();
+
+		keyInputs = findAll(card.tree, (node) => node.type === "input" && node.props.type === "password" && node.props["aria-label"] === "API key");
+		assert.equal(keyInputs.length, 0, "official gateway must hide the legacy API key input");
+	} finally {
+		card.restoreFetch();
 	}
 });

@@ -39,7 +39,8 @@ test("package publishes DSH-localized Plus metadata", async () => {
 		assert.equal(manifest.peerDependencies[peer], dshPeerRange);
 	}
 	assert.equal(en.meta.title, "OpenCode GO Plus");
-	assert.equal(zh.meta.description, "将 OpenCode GO 作为独立 LLM 提供商使用；可配置网关、凭据和启用的模型，并在侧边栏显示套餐用量，不会改动 llm-pi-ai。");
+	assert.match(en.meta.description, /Sign in to your OpenCode account/);
+	assert.equal(zh.meta.description, "将 OpenCode GO 作为独立 LLM 提供商使用；支持在浏览器登录 OpenCode 账号并自动续期、配置网关和启用的模型，并在侧边栏显示套餐用量，不会改动 llm-pi-ai。");
 	assert.match(import.meta.resolve("dsh-opencode-go-plus/locale/zh.json"), /locale\/zh\.json$/);
 	assert.match(readme, /## DSH compatibility/);
 	assert.match(readme, /`0\.1\.0-rc\.8`/);

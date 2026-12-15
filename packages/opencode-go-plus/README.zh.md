@@ -58,7 +58,7 @@ DSH 自带一个 LLM 适配器 `llm-pi-ai`（包名 `@deepseek-ai/dsh-llm-pi-ai`
 - **模型和能力实时读**，想刷新就刷新，不用等 DSH 发版。
 - **一条路由吃下所有协议**，不用开第二条，也不用记哪个模型归哪条。
 - **不动 DSH 的文件。** 网关不认没有 `x-opencode-session` 的请求（HTTP 400）。会话 ID 由适配器自己发，不用装 fetch 包装，升级也不会被覆盖。
-- **一张卡片全搞定。** 网关地址、API key、真能验出 key 对不对的连接测试、模型启用清单，带搜索、筛选、全选/反选和未保存提示。
+- **浏览器登录，不再手工管 key。** 在卡片上通过 OpenCode Console 设备授权登录账号，访问令牌自动续期；仍然兼容已存的旧版 API key。网关地址、真能验证当前凭据的连接测试、模型启用清单也都在这张卡片上。
 - **能发现重复路由。** 要是在别处也配了 OpenCode GO，模型在选择器里会出现两次，卡片认得出并可以一键删掉多的那条。
 - **中英双语。** Plugin Manager 说明、卡片文字和选择器里的能力标记都跟着 DSH 的语言走。
 
@@ -70,7 +70,8 @@ settings: dsh-opencode-go-plus          本插件自己的命名空间
   ├── retries / timeoutMs / defaultContextWindow / defaultMaxTokens
   └── models: [{ id, name?, contextWindow?, maxTokens?, input?, reasoning?, efforts?, api? }]
 
-credentials: apiKeyEnv 引用（卡片写入，浏览器看不到）
+credentials: OpenCode 账号 OAuth 会话（访问令牌/刷新令牌/工作空间，自动续期）
+            或旧版 apiKeyEnv 引用（兼容回退）；两者都不进浏览器
 
 ctx.llm.registerAdapter([providerRoute], OpenCodeGoAdapter)
 ```
@@ -99,7 +100,7 @@ ctx.llm.registerAdapter([providerRoute], OpenCodeGoAdapter)
 
 - 装好 DSH，`web` profile 至少启动过一次
 - Node.js ≥ 22.19.0（`@earendil-works/pi-ai` 的要求）
-- OpenCode GO 订阅和 API key
+- OpenCode GO 订阅和 OpenCode 账号（在插件卡片上浏览器授权登录）
 
 ## 安装
 
@@ -119,8 +120,9 @@ dsh plugin --profile web add "$PWD"
 
 | 控件 | 作用 |
 |---|---|
-| 网关地址 + API key | 直接填了保存。地址进 settings，key 进凭据存储。 |
-| 测试连接 | 测的是**输入框里当前的值**，保存没保存都行，所以可以先验 key 再决定要不要存。对当前用到的每种协议各发一次请求，告诉你 key 到底能不能用。测的是未保存的值时，结果里会写明。 |
+| 登录 OpenCode 账号 | 打开 OpenCode Console 授权页，在浏览器批准后自动保存登录凭据；可随时重新登录或退出登录。 |
+| 网关地址 | 直接填了保存，地址进 settings。账号登录只用于官方 `https://opencode.ai` 网关。 |
+| 测试连接 | 用当前登录态（或旧版密钥）测试**输入框里当前的网关地址**，不必先保存地址。对当前用到的每种协议各发一次请求，告诉你凭据到底能不能用。测的是未保存的地址时，结果里会写明。 |
 | 模型列表 | 打开卡片就加载好网关的实时模型，直接可编辑，不用先点按钮。已启用的自动勾上，每行带上下文、输出上限和模态。 |
 | 重新获取 | 重新读一次网关列表，比如上游新增了模型之后。 |
 | 检查模型可用性 | 对**每一个已启用的模型**各发一次请求，报出提供方已经不再提供的那些，另外把被政策或地区限制的单独列出来。探测请求会在生成前被拒，不消耗 token。 |
@@ -131,7 +133,14 @@ dsh plugin --profile web add "$PWD"
 
 模型选择器里这个 provider 叫 **OpenCode GO Plus**，和官方的 `OpenCode GO` 区分开。
 
-保存和测试互不影响：保存只负责写入，测试只负责验。key 输入框留空，两边都表示「沿用已存的 key」。所以不用纠结先后 —— 填好、测通、再保存就行。
+保存和登录互不影响：保存写网关地址，登录成功后凭据自动保存。账号登录的流程如下：
+
+1. 点「登录 OpenCode 账号」，浏览器会打开授权页（卡片上也显示设备码和链接，弹窗被拦也能点）。
+2. 在浏览器确认设备码并批准。授权页可能把本插件显示为 **Unknown client**——这是插件通过 OpenCode 的动态客户端注册生成的独立公开客户端，不是复用了别的应用身份。
+3. 如果账号只有一个工作空间，卡片自动完成；如果有多个，卡片会让你选择要在本插件中使用哪一个，不会替你猜计费工作空间。
+4. 登录后模型调用、连接测试、模型可用性检查和套餐用量都使用同一份账号会话；令牌过期前自动用单次有效的刷新令牌续期。授权或刷新令牌不会被发送到浏览器，刷新也不会被并发请求重复消费。账号会话的推理请求走 `https://opencode.ai/inference/go/...` 下的规范协议路径（Anthropic Messages 与 OpenAI 协议各自的路由），并带上工作空间请求头；套餐用量读取 Console 的 Go 状态接口。旧版 API key 仍走配置的网关地址和 `/v1/usage`。
+
+卡片提供「退出登录」：会尽力向 OpenCode 撤销令牌并清除本地会话。若账号令牌失效或被撤销，重新登录即可。使用自定义反代地址时，插件**不会**把 OpenCode 账号令牌发到该地址——有旧版 API key 就回退到它，否则会明确报错；官方网关不填任何 key。
 
 ### 已经下线的模型
 
@@ -152,7 +161,7 @@ dsh plugin --profile web add "$PWD"
 - 侧边栏收起：一个月额度百分比的小徽标；
 - `/opencode-go-plus-usage` 在对话里打印同样的数字；
 - 如果还装着独立的 `dsh-opencode-go-usage` 插件，**会看到两个用量条**——移除它（`dsh plugin --profile web remove dsh-opencode-go-usage`）。本插件完整覆盖它的功能，只有两处没有搬：npm 更新徽标，以及给 `llm-pi-ai` 路由补 `x-opencode-session` 的 fetch 包装——Plus 的适配器自己带这个头，本来就不需要。
-- 数字来自网关本身（`GET {base}/v1/usage`），host 端同源代理 + 60 秒缓存，key 不进浏览器；组件上的**刷新**会强制重读（POST 跳过缓存），后台轮询则走缓存——开多少个标签页，网关每分钟也只被调用一次；
+- 数字来自上游本身：账号登录读取 Console 的 Go 状态接口（`/console/api/go/status`），旧版 API key 读取网关的 `GET {base}/v1/usage`。两者都由 host 端同源代理 + 60 秒缓存，登录凭据不进浏览器；组件上的**刷新**会强制重读（POST 跳过缓存），后台轮询则走缓存——开多少个标签页，上游每分钟也只被调用一次；
 - 关掉这个框**同时**停掉后台请求——host 端点会直接回 `{ disabled: true }`，一次网关调用都不发。`/opencode-go-plus-usage` 命令照常用：开关管的是组件，不是数据。
 
 ## 配置参考
@@ -163,7 +172,7 @@ dsh plugin --profile web add "$PWD"
 |---|---|---|
 | `providerRoute` | `opencode-go-plus` | 本适配器占用的路由键 |
 | `baseURL` | `https://opencode.ai/zen/go` | 网关地址（版本段按协议自动补） |
-| `apiKeyEnv` | `OPENCODE_GO_API_KEY` | 凭据引用，密钥在 `~/.dsh/.credentials.yaml` |
+| `apiKeyEnv` | `OPENCODE_GO_API_KEY` | 旧版 API key 的凭据引用（兼容回退）；卡片已不再要求手工填写，账号登录优先使用自己的 OAuth 会话 |
 | `modelSource` | `catalog` | `catalog` 提供目录里的全部模型，`selected` 只提供 `models` 里的 |
 | `retries` | `3` | 瞬时失败重试几次（聊天请求也用这个） |
 | `timeoutMs` | `15000` | 读目录和拉网关列表的单次超时 |
@@ -188,9 +197,9 @@ dsh plugin --profile web add "$PWD"
 
 **什么都不用先删。** 本插件占用的路由键是 `opencode-go-plus`，自带那条一般叫 `opencode-go`。键不一样就能共存，模型选择器里两条都会列出来，你可以并排试，再决定留哪个。
 
-凭据引用一样（都是 `OPENCODE_GO_API_KEY`），一份 key 两边都能用。
+自带那条用 `OPENCODE_GO_API_KEY` 的 API key；本插件优先使用账号登录，但检测到已存的旧版 `OPENCODE_GO_API_KEY` 且未登录时仍会回退使用它，所以不必先删旧配置。
 
-最省事的做法是完全不搬模型字段：在卡片上填好网关地址和 key，在它加载出来的列表里勾上要的就行。名字、容量、模态、协议都会从目录补全。
+最省事的做法是完全不搬模型字段：在卡片上登录 OpenCode 账号（或继续用旧版 key），在它加载出来的列表里勾上要的就行。名字、容量、模态、协议都会从目录补全。
 
 真要整段复制的话，这些字段原样能用：`baseURL`、`apiKeyEnv`、`models[].id`、`models[].name`、`models[].contextWindow`、`models[].maxTokens`、`models[].input`。
 
@@ -219,13 +228,15 @@ dsh plugin --profile web add "$PWD"
 
 想自己动手也行：**设置 → 模型**里有删除按钮，或者从 `~/.dsh/settings.yaml` 里删掉 `llm-pi-ai.providers.opencode-go` 整段。
 
-两种办法都不碰凭据：两条路由读的是同一个 `OPENCODE_GO_API_KEY`，删了旧的也不影响本插件。
+删掉旧路由不会动凭据：本插件的账号会话独立保存；若仍在使用旧版 key，两条路由读的都是同一个 `OPENCODE_GO_API_KEY`，删了旧路由也不影响本插件。
 
 ## 疑难
 
 - **「设置 → 模型」里为什么没有它？** 那个页面只认它自己写死的两种布局（`llm-deepseek`、`llm-pi-ai`），别的插件一律只显示一句「请编辑 settings.yaml」，一个可编辑的字段都不给。硬塞进去只会多一条点不动的死条目，所以本插件不去注册。配置都用插件卡片——聊天里的模型选择器读的是适配器注册表，跟那个页面没关系，什么都不缺。
 - **模型报 "has no known wire protocol"。** 它存下来的条目里没有 `api`，当时目录又连不上。联网时在卡片里启用一次（会记下协议），或者直接给这条加上 `api`。
-- **`Invalid API key` / 401。** key 不对，或者订阅过期了。用卡片上的测试连接确认。
+- **`Invalid API key` / 401，或提示重新登录。** 账号登录已过期/被撤销，或旧版 key 不对、订阅过期。重新登录，或用卡片上的测试连接确认。
+- **登录页显示 Unknown client。** 正常：本插件不冒充官方客户端，而是注册自己的独立 OAuth 客户端。核对卡片上的设备码与浏览器一致后再批准；不要在其他网址输入这个设备码。
+- **当前网关是自定义地址。** 账号令牌只发给 `https://opencode.ai`，不会发到反代。把网关地址改回官方地址登录，或继续使用旧版 API key。
 - **模型被 403 拒绝（政策或地区）。** 网关把政策拦截报成 `DataPolicyError`，把地区封锁报成 `RegionError`，状态码都是 403。这两种都不是凭据问题，所以插件不把它们归到 `AUTH`——而 `AUTH` 恰好是 DSH 聊天和轨迹界面唯一会替换成固定文案「API 密钥无效」的码，原文会被丢掉。这样一来真实报文就能到界面上，包括 `DataPolicyError` 里那条同意链接。403 是永久拒绝，不会重试。遇到 `DataPolicyError`，去报文里那个链接同意该模型的数据使用条款；遇到 `RegionError`，说明这个模型不在你所在地区提供服务。
 - **某一轮报 "Connection error." / `PI_AI_ERROR`。** 提供方根本没回话——连接被断开，或反代卡住。这类会被判为 `TRANSPORT` 并按 `retries` 重试；`streamTimeoutMs` 限制单次尝试最多挂多久。
 - **已启用的模型突然不能用了（报 `Model is unavailable.`）。** 见「已经下线的模型」那一节。网关会一直挂着已经撤掉的模型，所以启用着的模型可能悄悄烂掉；点「检查模型可用性」会把它们列出来，卡片上可以一键移除。

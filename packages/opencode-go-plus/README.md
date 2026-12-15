@@ -64,7 +64,7 @@ That is why models on different protocols cannot share an `llm-pi-ai` route: you
 - **Live models and capabilities**, refreshed on demand rather than at DSH release time.
 - **One route for every protocol** — no second route, no per-model bookkeeping.
 - **No DSH files patched.** The gateway rejects requests without `x-opencode-session` (HTTP 400); the adapter sends the real session id itself, so there is no `fetch` wrapper to install and nothing for an upgrade to overwrite.
-- **One card for everything** — gateway URL, API key, a connection test that actually validates the key, and the enabled-model list with search, filters, select-all/invert and a visible unsaved-changes state.
+- **Browser sign-in instead of manual key management** — sign in to your OpenCode account through OpenCode Console device authorization on the card; access tokens refresh automatically, and an already-stored legacy API key still works as a fallback. The gateway URL, the connection test that validates the current credential, and the enabled-model list all live on the same card.
 - **Plan usage in the sidebar** — rolling (5h) / weekly / monthly quota bars at the bottom of the sidebar, the same slot the standalone usage plugin used, plus a `/opencode-go-plus-usage` command. Switched off from the card, which then makes no background quota request at all.
 - **Duplicate-route detection.** If another configured route resolves to the same gateway — typically `opencode-go` added through the built-in adapter — every shared model appears twice in the picker. The card detects that by endpoint and removes the redundant route in one click.
 - **Bilingual** — the Plugin Manager description, card and capability labels in the picker follow the harness language.
@@ -77,7 +77,8 @@ settings: dsh-opencode-go-plus          the plugin's own namespace
   ├── retries / timeoutMs / defaultContextWindow / defaultMaxTokens
   └── models: [{ id, name?, contextWindow?, maxTokens?, input?, reasoning?, efforts?, api? }]
 
-credentials: the apiKeyEnv reference (written by the card, never exposed to the browser)
+credentials: the OpenCode account OAuth session (access + refresh token + workspace, refreshed automatically)
+            or the legacy apiKeyEnv reference as a compatibility fallback; neither reaches the browser
 
 ctx.llm.registerAdapter([providerRoute], OpenCodeGoAdapter)
 GET /dsh-opencode-go-plus/usage          same-origin quota proxy (sidebar widget)
@@ -103,7 +104,7 @@ There is no built-in model table. The card writes **complete** entries back to s
 
 - DSH installed, `web` profile booted at least once
 - Node.js ≥ 22.19.0 (required by `@earendil-works/pi-ai`)
-- An OpenCode GO subscription and its API key
+- An OpenCode GO subscription and an OpenCode account (authorize it in the browser from the plugin card)
 
 ## Install
 
@@ -123,8 +124,9 @@ Open **Settings → Plugins → Plugin configuration → "OpenCode GO Plus"**:
 
 | control | what it does |
 |---|---|
-| Gateway URL + API key | Saved directly. The URL goes to settings, the key to the credentials store. |
-| Test connection | Probes **the values currently in the fields**, saved or not, so a key can be checked before it is stored. One authenticated request per protocol in use; reports whether the key is actually accepted. The result says when it tested unsaved values. |
+| Sign in to OpenCode | Opens the OpenCode Console approval page and stores the login once approved in the browser. You can sign in again or sign out at any time. |
+| Gateway URL | Saved directly to settings. Account sign-in is only used with the official `https://opencode.ai` gateway. |
+| Test connection | Tests **the gateway URL currently in the field** with the active sign-in (or legacy key), saved or not. One authenticated request per protocol in use; reports whether the credential is actually accepted. The result says when it tested an unsaved URL. |
 | Model list | The gateway's live models, loaded when the card opens and ready to edit — no button needed first. Served models are pre-checked, and each row shows its context window, output cap and modalities. |
 | Refresh list | Re-reads the gateway's list, e.g. after models are added upstream. |
 | Check model availability | Probes **every enabled model** with one request each (any real model has to answer) and reports the ones the provider no longer serves, plus any blocked by policy or region. Each probe is rejected before generation, so it costs no tokens. |
@@ -135,7 +137,14 @@ Open **Settings → Plugins → Plugin configuration → "OpenCode GO Plus"**:
 
 The model picker shows this provider as **OpenCode GO Plus**, distinct from the official `OpenCode GO` route.
 
-Save and Test are independent: Save persists, Test only reads. Leaving the key field blank means "keep the stored key" in both. So there is no required order — type, test, then save if it works.
+Save and sign-in are independent: Save persists the gateway URL; a successful account sign-in stores its credentials automatically. The sign-in flow is:
+
+1. Click **Sign in to OpenCode**. A browser page opens (the card also shows the device code and a clickable link in case the popup is blocked).
+2. Confirm the device code and approve in the browser. The approval page may label this plugin as **Unknown client** — the plugin registers its own public OAuth client through OpenCode's dynamic client registration rather than impersonating another app.
+3. If the account has one workspace the card finishes automatically. If it has several, the card asks which workspace this plugin should use instead of guessing which one gets billed.
+4. After sign-in, chat calls, connection tests, model availability checks and plan usage all use the same account session. Before expiry the plugin refreshes it automatically with the single-use rotating refresh token. Tokens never reach the browser, and concurrent requests share one refresh instead of spending the same refresh token twice. Account chat calls use the canonical protocol routes under `https://opencode.ai/inference/go/...` (separate routes for Anthropic Messages and the OpenAI wires) with the workspace header, and account usage reads Console's Go status endpoint. Legacy API keys keep using the configured gateway base and `/v1/usage`.
+
+**Sign out** asks OpenCode to revoke the tokens on a best-effort basis and clears the local session. If the sign-in expires or is revoked, sign in again. With a custom relay URL the plugin **never** sends the OpenCode account token there: it falls back to a legacy API key if one is stored, otherwise it reports the restriction explicitly. No key is needed for the official gateway.
 
 ### Retired models
 
@@ -156,7 +165,7 @@ The card's **Show plan usage in the sidebar** switch controls a footer widget (t
 - collapsed sidebar: a compact monthly-percentage badge;
 - `/opencode-go-plus-usage` prints the same numbers in a conversation;
 - if the standalone `dsh-opencode-go-usage` plugin is still installed, **both draw a sidebar widget** — remove it (`dsh plugin --profile web remove dsh-opencode-go-usage`); this plugin replaces it entirely, except its npm update badge and runtime session-header patch, which Plus never needed.
-- the numbers are the gateway's own (`GET {base}/v1/usage`), proxied host-side with a 60-second cache, so the API key never reaches the browser; the widget's **Refresh** forces a fresh read (POST bypasses the cache), while the minute-long background poll stays cached so any number of open tabs costs the gateway one call a minute;
+- the numbers come from upstream itself: account sign-in reads Console's Go status endpoint (`/console/api/go/status`), while a legacy API key reads the gateway's `GET {base}/v1/usage`. Both are proxied host-side with a 60-second cache, so the credential never reaches the browser; the widget's **Refresh** forces a fresh read (POST bypasses the cache), while the minute-long background poll stays cached so any number of open tabs costs upstream one call a minute;
 - switching the box off hides the widget **and** stops the background requests — the host endpoint then answers `{ disabled: true }` without touching the gateway. The `/opencode-go-plus-usage` command still works: the switch governs the widget, not the data.
 
 ## Config reference
@@ -167,7 +176,7 @@ Namespace `dsh-opencode-go-plus` in `~/.dsh/settings.yaml` (or via the card):
 |---|---|---|
 | `providerRoute` | `opencode-go-plus` | LLM route key this adapter owns |
 | `baseURL` | `https://opencode.ai/zen/go` | gateway base (the version segment is added per protocol) |
-| `apiKeyEnv` | `OPENCODE_GO_API_KEY` | credential reference; the secret lives in `~/.dsh/.credentials.yaml` |
+| `apiKeyEnv` | `OPENCODE_GO_API_KEY` | legacy API-key credential reference (compatibility fallback); the card no longer asks you to type one because account sign-in stores its own OAuth session |
 | `modelSource` | `catalog` | `catalog` serves everything the catalog lists; `selected` serves exactly `models` |
 | `retries` | `3` | transient-failure retries (also the retry policy for chat requests) |
 | `timeoutMs` | `15000` | per-attempt timeout for catalog and gateway listing calls |
@@ -192,9 +201,9 @@ Entry fields: `id` (required), `name`, `contextWindow`, `maxTokens`, `input` (`[
 
 **Nothing has to be removed first.** This plugin claims the route `opencode-go-plus`; the built-in `llm-pi-ai` route normally uses `opencode-go`. Different route keys coexist, and the model picker lists both, so you can compare them side by side and drop whichever you do not want.
 
-The credential reference is the same (`OPENCODE_GO_API_KEY`), so one key serves both.
+The built-in route uses an `OPENCODE_GO_API_KEY` API key. This plugin prefers account sign-in, but when nobody is signed in it still falls back to an existing legacy `OPENCODE_GO_API_KEY`, so there is no need to remove the old configuration first.
 
-The easiest migration is not to copy model fields at all: fill in the gateway URL and key on the card, then check what you want from the list it loads. Names, limits, modalities and protocols are filled in from the catalog.
+The easiest migration is not to copy model fields at all: sign in to your OpenCode account on the card (or keep using the legacy key), then check what you want from the list it loads. Names, limits, modalities and protocols are filled in from the catalog.
 
 If you do copy the section, these fields carry over unchanged: `baseURL`, `apiKeyEnv`, `models[].id`, `models[].name`, `models[].contextWindow`, `models[].maxTokens`, `models[].input`.
 
@@ -223,13 +232,15 @@ Detection is by **configured route**, not by URL: `opencode-go` is OpenCode GO w
 
 Prefer to do it by hand? **Settings → Models** has a delete button for the route, or delete the `llm-pi-ai.providers.opencode-go` block from `~/.dsh/settings.yaml`.
 
-The credential is untouched either way: both routes read the same `OPENCODE_GO_API_KEY`, so the old route being gone does not affect this plugin.
+Removing the old route leaves credentials untouched: this plugin's account session is stored independently; if you still use a legacy key, both routes read the same `OPENCODE_GO_API_KEY`, so removing the old route does not affect this plugin.
 
 ## Troubleshooting
 
 - **The provider does not appear in Settings → Models.** This is deliberate. DSH's Models page renders only its two hardcoded layouts (`llm-deepseek`, `llm-pi-ai`); for any other namespace it prints a fixed "edit settings.yaml" note and no fields at all. Listing this route there would add a dead entry with nothing to edit, so the plugin stays out. Configure it on the plugin card instead — the chat model picker reads the adapter registry, not that directory, so nothing is lost.
 - **A model errors with "has no known wire protocol".** Its stored entry has no `api` and the catalog was unreachable. Enable it from the card while online (which records the protocol), or set `api` on the entry.
-- **`Invalid API key` / 401.** The key is wrong or the subscription lapsed. Use Test connection on the card.
+- **`Invalid API key` / 401, or a prompt to sign in again.** The account sign-in expired or was revoked, or the legacy key is wrong / the subscription lapsed. Sign in again, or use Test connection on the card.
+- **The approval page says Unknown client.** Expected: this plugin does not impersonate an official client; it registers its own OAuth client. Check that the device code matches the card before approving, and never enter that code on another site.
+- **The gateway URL is a custom address.** Account tokens are only sent to `https://opencode.ai`, never to a relay. Restore the official gateway URL to use account sign-in, or keep using a legacy API key with the relay.
 - **A model is refused with 403 (policy or region).** The gateway reports a policy block as `DataPolicyError` and a geo-block as `RegionError`, both with 403. Neither is a credential failure, so the plugin keeps them out of `AUTH` — that is the one code DSH's chat and trajectory UI replaces with a fixed "invalid API key" string, discarding the original text. The real message therefore reaches the UI, including the opt-in URL a `DataPolicyError` carries. A 403 is permanent, so it is not retried. For `DataPolicyError`, accept the model's data-use terms at that URL; for `RegionError`, the model is not served in your region.
 - **A turn fails with "Connection error." / `PI_AI_ERROR`.** The provider never answered — a dropped socket or a stalled relay. It is classified as `TRANSPORT` and therefore retried per the `retries` setting; `streamTimeoutMs` bounds how long one attempt may hang.
 - **An enabled model stops working (`Model is unavailable.`).** See [Retired models](#retired-models). The gateway keeps advertising retired models, so an enabled one can silently rot; **Check model availability** names them and the card can drop them in one click.

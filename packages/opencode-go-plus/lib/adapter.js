@@ -31,20 +31,25 @@ import {
 } from "@yumusb/dsh-plugin-kit/adapter-helpers";
 import { resolveEntry, servedEntries } from "./catalog.js";
 import { streamVia, toPiContext, toPiModel } from "./pi-wire.js";
+import { oauthInferenceBase } from "./auth.js";
+import { randomUUID } from "node:crypto";
 
 export class OpenCodeGoAdapter extends LlmAdapter {
 	/**
 	 * @param {object} dependencies
 	 * @param {() => import("./types.js").ResolvedSettings} dependencies.options - settings snapshot thunk.
 	 * @param {(refName: string) => Promise<string>} dependencies.resolveApiKey
+	 * @param {() => Promise<{ kind: "oauth"|"apiKey", apiKey: string, orgId?: string }>} [dependencies.resolveAuth] -
+	 *   resolves the logged-in OAuth credential or the legacy API key. When
+	 *   omitted, `resolveApiKey` is treated as a legacy API key.
 	 * @param {() => unknown} [dependencies.resolveAttachments]
 	 * @param {import("@deepseek-ai/dsh-llm").ImageAttachmentAccessResolver} [dependencies.resolveImageAccess]
 	 * @param {() => Map<string, import("./modelsdev.js").ExternalEntry>} [dependencies.metadata] -
 	 *   the live `models.dev` catalog — the only metadata source.
 	 */
-	constructor({ options, resolveApiKey, resolveAttachments, resolveImageAccess, metadata, loadMetadata, locale }) {
+	constructor({ options, resolveApiKey, resolveAuth, resolveAttachments, resolveImageAccess, metadata, loadMetadata, locale }) {
 		super();
-		this.dependencies = { options, resolveApiKey, resolveAttachments, resolveImageAccess, metadata, loadMetadata, locale };
+		this.dependencies = { options, resolveApiKey, resolveAuth, resolveAttachments, resolveImageAccess, metadata, loadMetadata, locale };
 	}
 
 	/** The active UI language for displayed labels ("zh" | "en"). */
@@ -194,8 +199,14 @@ export class OpenCodeGoAdapter extends LlmAdapter {
 		if (route !== config.providerRoute) {
 			throw new LlmError(`route "${route}" is not served by this adapter`, "INVALID_REQUEST");
 		}
-		const key = await this.dependencies.resolveApiKey(config.apiKeyEnv);
-		assertUsableApiKey(key, "dsh-opencode-go-plus", config.apiKeyEnv);
+		const auth = typeof this.dependencies.resolveAuth === "function"
+			? await this.dependencies.resolveAuth()
+			: { kind: "apiKey", apiKey: await this.dependencies.resolveApiKey(config.apiKeyEnv) };
+		const key = assertUsableApiKey(auth.apiKey, "dsh-opencode-go-plus", config.apiKeyEnv);
+		const oauth = auth.kind === "oauth";
+		if (oauth && (typeof auth.orgId !== "string" || auth.orgId.length === 0)) {
+			throw new LlmError("OpenCode account sign-in has no workspace selected — sign in again from the plugin card", "MISSING_CREDENTIAL");
+		}
 
 		const entry = config.models.find((candidate) => candidate.id === options.model) ?? { id: options.model };
 		const resolved = await this.resolvedEntry(options.model, entry, this.uiLocale());
@@ -205,7 +216,9 @@ export class OpenCodeGoAdapter extends LlmAdapter {
 		const model = toPiModel({
 			id: options.model,
 			resolved,
-			baseURL: config.baseURL,
+			// Account sessions use the canonical protocol-specific inference routes;
+			// legacy API keys keep the configured gateway base unchanged.
+			baseURL: oauth ? oauthInferenceBase(config.baseURL, resolved.api) : config.baseURL,
 			provider: config.providerRoute
 		});
 		const context = toPiContext({ options, images, api: resolved.api, provider: config.providerRoute });
@@ -219,6 +232,18 @@ export class OpenCodeGoAdapter extends LlmAdapter {
 			? Math.max(options.maxTokens, 1024)
 			: requestOutputCap(resolved, config);
 
+		// A Console session token rides the same per-wire auth as a key (pi-ai's
+		// OpenAI SDKs send Bearer, its Anthropic SDK sends x-api-key), but on the
+		// canonical `/inference/go/*` routes and with the gateway's Console
+		// identity headers. `x-opencode-org-id` is the inference-workspace header;
+		// `x-org-id` is only for Console API calls such as usage.
+		const authHeaders = oauth
+			? {
+				"x-opencode-org-id": String(auth.orgId),
+				"x-opencode-client": "dsh-opencode-go-plus",
+				"x-opencode-request": randomUUID()
+			}
+			: {};
 		yield* streamVia({
 			model,
 			context,
@@ -228,6 +253,7 @@ export class OpenCodeGoAdapter extends LlmAdapter {
 				// `x-opencode-session` is required by the gateway for routing.
 				headers: {
 					...attributionHeaders(),
+					...authHeaders,
 					// The gateway 400s any request without this header (verified
 					// against both the official domain and relays). Every DSH
 					// caller stamps a session id (agent loop, compaction,
