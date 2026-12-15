@@ -1,5 +1,13 @@
 # dsh-commandcode-plus
 
+## 0.3.3
+
+### Patch Changes
+
+- b67f403: Refine the shared form layout: add top-aligned, wide and compact field-group variants; give the OpenDesign gateway URL the available row width, constrain the default-protocol select to a compact column, and place its protocol helper text directly beneath the select it explains.
+- Updated dependencies [b67f403]
+  - @yumusb/dsh-plugin-kit@0.3.1
+
 ## 0.3.2
 
 ### Patch Changes

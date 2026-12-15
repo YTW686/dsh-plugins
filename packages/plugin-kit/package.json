@@ -1,6 +1,6 @@
 {
   "name": "@yumusb/dsh-plugin-kit",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Shared DSH host compatibility, wire encoding, adapter helpers, host helpers, and manifest testing utilities for dsh-*-plus plugins",
   "type": "module",
   "main": "./lib/index.js",
