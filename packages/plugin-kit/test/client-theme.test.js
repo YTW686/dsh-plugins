@@ -54,6 +54,8 @@ test("cardCss is deterministic, validated, and only emits theme-token colours", 
 	assert.match(css, /\.ccgp-row-top\{align-items:flex-start\}/);
 	assert.match(css, /\.ccgp-field-group\.ccgp-field-grow\{flex:2 1 320px\}/);
 	assert.match(css, /\.ccgp-field-group\.ccgp-field-compact\{flex:1 1 200px;max-width:320px\}/);
+	assert.match(css, /\.ccgp-select-wrap>\.ccgp-field\{appearance:none;-webkit-appearance:none;width:100%;min-width:0;padding-right:32px;padding-top:0;padding-bottom:0;line-height:30px;cursor:pointer\}/);
+	assert.match(css, /\.ccgp-select-wrap::after\{content:"";position:absolute;right:12px;top:50%;width:6px;height:6px;border-right:1\.5px solid var\(--dsw-alias-label-secondary\);border-bottom:1\.5px solid var\(--dsw-alias-label-secondary\);transform:translateY\(-65%\) rotate\(45deg\);pointer-events:none\}/);
 	for (const prefix of Object.values(CARD_PREFIXES)) {
 		for (const rule of cardCss(prefix).split("\n")) {
 			// Every colour comes from a --dsw-* theme token. The only literal is the

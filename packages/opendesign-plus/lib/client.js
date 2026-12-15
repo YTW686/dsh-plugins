@@ -363,6 +363,11 @@ window.__ModuleLoader__.load({
 				".odp-field-group.odp-field-compact{flex:1 1 200px;max-width:320px}",
 				".odp-field{flex:1 1 180px;min-width:min(180px,100%);max-width:100%;box-sizing:border-box;height:32px;padding:0 10px;font:inherit;font-size:13px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}",
 				".odp-field-group>.odp-field{flex:0 0 auto;width:100%;min-width:0}",
+				".odp-select-wrap{position:relative;display:flex;align-items:center;flex:1 1 180px;min-width:min(180px,100%);max-width:100%}",
+				".odp-field-group>.odp-select-wrap{flex:0 0 auto;width:100%}",
+				".odp-select-wrap>.odp-field{appearance:none;-webkit-appearance:none;width:100%;min-width:0;padding-right:32px;padding-top:0;padding-bottom:0;line-height:30px;cursor:pointer}",
+				".odp-select-wrap>.odp-field:disabled{cursor:default}",
+				".odp-select-wrap::after{content:\"\";position:absolute;right:12px;top:50%;width:6px;height:6px;border-right:1.5px solid var(--dsw-alias-label-secondary);border-bottom:1.5px solid var(--dsw-alias-label-secondary);transform:translateY(-65%) rotate(45deg);pointer-events:none}",
 				".odp-field:disabled{opacity:.5}",
 				".odp-field:focus-visible,.odp-btn:focus-visible,.odp-link:focus-visible,.odp-chip:focus-visible,.odp-seg-btn:focus-visible,.odp-check input:focus-visible{outline:2px solid var(--dsw-alias-button-primary-fill);outline-offset:2px}",
 				".odp-btn{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;min-height:32px;font:inherit;cursor:pointer;border-radius:16px;padding:0 14px;font-size:13px;line-height:20px;text-align:center;border:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-primary);background:none;text-decoration:none}",
@@ -1240,11 +1245,11 @@ window.__ModuleLoader__.load({
 						]),
 						h("label", { key: "api", className: "odp-field-group odp-field-compact", htmlFor: "odp-api" }, [
 							h("span", { key: "l", className: "odp-label" }, t("field.defaultApi")),
-							h("select", { key: "s", id: "odp-api", className: "odp-field", value: defaultApi, onChange: (event) => setDefaultApi(event.target.value) }, [
-								h("option", { key: "chat", value: "openai-completions" }, t("api.chat")),
-								h("option", { key: "responses", value: "openai-responses" }, t("api.responses")),
-								h("option", { key: "messages", value: "anthropic-messages" }, t("api.messages"))
-							]),
+							h("div", { key: "s-wrap", className: "odp-select-wrap" }, h("select", { key: "s", id: "odp-api", className: "odp-field", value: defaultApi, onChange: (event) => setDefaultApi(event.target.value) }, [
+									h("option", { key: "chat", value: "openai-completions" }, t("api.chat")),
+									h("option", { key: "responses", value: "openai-responses" }, t("api.responses")),
+									h("option", { key: "messages", value: "anthropic-messages" }, t("api.messages"))
+								])),
 							h("span", { key: "h", className: "odp-hint" }, protocolHint(t, defaultApi))
 						])
 					]),

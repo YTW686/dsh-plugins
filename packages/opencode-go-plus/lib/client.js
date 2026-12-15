@@ -373,6 +373,11 @@ window.__ModuleLoader__.load({
 				".ocgp-field-group.ocgp-field-compact{flex:1 1 200px;max-width:320px}",
 				".ocgp-field{flex:1 1 180px;min-width:min(180px,100%);max-width:100%;box-sizing:border-box;height:32px;padding:0 10px;font:inherit;font-size:13px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}",
 				".ocgp-field-group>.ocgp-field{flex:0 0 auto;width:100%;min-width:0}",
+				".ocgp-select-wrap{position:relative;display:flex;align-items:center;flex:1 1 180px;min-width:min(180px,100%);max-width:100%}",
+				".ocgp-field-group>.ocgp-select-wrap{flex:0 0 auto;width:100%}",
+				".ocgp-select-wrap>.ocgp-field{appearance:none;-webkit-appearance:none;width:100%;min-width:0;padding-right:32px;padding-top:0;padding-bottom:0;line-height:30px;cursor:pointer}",
+				".ocgp-select-wrap>.ocgp-field:disabled{cursor:default}",
+				".ocgp-select-wrap::after{content:\"\";position:absolute;right:12px;top:50%;width:6px;height:6px;border-right:1.5px solid var(--dsw-alias-label-secondary);border-bottom:1.5px solid var(--dsw-alias-label-secondary);transform:translateY(-65%) rotate(45deg);pointer-events:none}",
 				".ocgp-field:disabled{opacity:.5}",
 				".ocgp-field:focus-visible,.ocgp-btn:focus-visible,.ocgp-link:focus-visible,.ocgp-chip:focus-visible,.ocgp-seg-btn:focus-visible,.ocgp-check input:focus-visible{outline:2px solid var(--dsw-alias-button-primary-fill);outline-offset:2px}",
 				".ocgp-btn{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;min-height:32px;font:inherit;cursor:pointer;border-radius:16px;padding:0 14px;font-size:13px;line-height:20px;text-align:center;border:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-primary);background:none;text-decoration:none}",
@@ -1362,14 +1367,17 @@ window.__ModuleLoader__.load({
 								className: "ocgp-row",
 								children: [
 									react_jsx_runtime.jsx("div", { className: "ocgp-line", children: t("login.choose") }),
-									react_jsx_runtime.jsx("select", {
-										className: "ocgp-field",
-										value: workspaceChoice,
-										"aria-label": t("login.choosePlaceholder"),
-										disabled: loginBusy !== "",
-										onChange: (event) => setWorkspaceChoice(event.target.value),
-										children: (loginState && Array.isArray(loginState.workspaces) ? loginState.workspaces : []).map((workspace) =>
-											react_jsx_runtime.jsx("option", { value: workspace.id, children: workspace.name && workspace.name !== workspace.id ? workspace.name + " (" + workspace.id + ")" : workspace.id }, workspace.id))
+									react_jsx_runtime.jsx("div", {
+										className: "ocgp-select-wrap",
+										children: react_jsx_runtime.jsx("select", {
+											className: "ocgp-field",
+											value: workspaceChoice,
+											"aria-label": t("login.choosePlaceholder"),
+											disabled: loginBusy !== "",
+											onChange: (event) => setWorkspaceChoice(event.target.value),
+											children: (loginState && Array.isArray(loginState.workspaces) ? loginState.workspaces : []).map((workspace) =>
+												react_jsx_runtime.jsx("option", { value: workspace.id, children: workspace.name && workspace.name !== workspace.id ? workspace.name + " (" + workspace.id + ")" : workspace.id }, workspace.id))
+										})
 									}),
 									react_jsx_runtime.jsx("button", {
 										type: "button",

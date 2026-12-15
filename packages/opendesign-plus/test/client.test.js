@@ -435,6 +435,9 @@ test("connection fields give the URL room and keep protocol help under its compa
 	assert.ok(hint, "protocol helper text lives inside the protocol field group");
 	assert.match(textOf(hint), /完整思维链/);
 	assert.equal(findAll(apiLabel, "select").length, 1);
+	const selectWrap = findAll(apiLabel, "div").find((node) => node.props?.className === "odp-select-wrap");
+	assert.ok(selectWrap, "protocol select uses the shared centering wrapper");
+	assert.equal(findAll(selectWrap, "select").length, 1);
 	const rowText = textOf(row);
 	assert.match(rowText, /网关地址/);
 	assert.match(rowText, /默认接口协议/);
