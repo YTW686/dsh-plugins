@@ -311,10 +311,7 @@ window.__ModuleLoader__.load({
 		function isOfficialBaseUrl(raw) {
 			const trimmed = String(raw || "").trim();
 			if (trimmed.length === 0) return true;
-			const match = /^https:\/\/([^/?#:@]+)(?::\d+)?(?:[/?#]|$)/i.exec(trimmed);
-			if (match === null) return false;
-			const host = match[1].toLowerCase();
-			return host === "opencode.ai" || host.endsWith(".opencode.ai");
+			return /^https:\/\/opencode\.ai(?::443)?(?:[/?#]|$)/i.test(trimmed);
 		}
 
 		// ── styles (injected once) ──
