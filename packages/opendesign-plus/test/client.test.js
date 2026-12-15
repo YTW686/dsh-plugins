@@ -490,6 +490,8 @@ test("approving login survives a slow initial load and refreshes the card immedi
 	let infoCalls = 0;
 	let releaseInitialInfo = null;
 	const initialInfoGate = new Promise((resolve) => { releaseInitialInfo = resolve; });
+	let releaseApprovalInfo = null;
+	const approvalInfoGate = new Promise((resolve) => { releaseApprovalInfo = resolve; });
 	const config = () => ({
 		ok: true,
 		baseURL: "https://amr-link.open-design.ai/v1",
@@ -511,6 +513,7 @@ test("approving login survives a slow initial load and refreshes the card immedi
 		if (path.endsWith("/models-info")) {
 			infoCalls += 1;
 			if (infoCalls === 1) await initialInfoGate;
+			if (infoCalls === 2) await approvalInfoGate;
 			return reply(info());
 		}
 		if (path.endsWith("/usage")) return reply({ ok: true, source: "account", quota: null });
@@ -566,7 +569,10 @@ test("approving login survives a slow initial load and refreshes the card immedi
 	const signedInText = textOf(tree);
 	assert.match(signedInText, /已登录可用/, "account status refreshes without remounting the card");
 	assert.match(signedInText, /已登录 OpenDesign 账号（user@example\.com）/, "success line shows the signed-in email");
-	assert.doesNotMatch(signedInText, /尚未登录|ABCD-EFGH/);
+	assert.doesNotMatch(signedInText, /尚未登录|ABCD-EFGH/, "login state is refreshed even while models-info is still loading");
+	releaseApprovalInfo();
+	await flush();
+	assert.doesNotMatch(textOf(react.render(Card, { t })), /尚未登录/);
 });
 
 test("the card follows the shared Account → Connection → Usage → Models layout", () => {

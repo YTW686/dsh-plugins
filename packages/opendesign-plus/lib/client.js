@@ -646,23 +646,36 @@ window.__ModuleLoader__.load({
 				const seq = ++loadSeqRef.current;
 				setBusy(opts.busy || "load");
 				setError(null);
+				const current = () => seq === loadSeqRef.current;
 				const infoPath = opts.forceInfo === true ? API.info + "?force=1" : API.info;
-				const [configResult, infoResult, usageResult, loginResult] = await Promise.all([
-					requestJson(API.config),
-					requestJson(infoPath),
-					opts.withUsage === false ? Promise.resolve({ json: null }) : requestJson(API.usage),
-					requestJson(API.loginStatus)
-				]);
+				// Each response is applied as soon as it arrives, under the same
+				// ownership guard. In particular the fast account/config reads must
+				// not wait behind a slow /models-info call before the badge and usage
+				// section switch to the signed-in state.
+				const configTask = requestJson(API.config).then((configResult) => {
+					if (!current()) return;
+					if (configResult.json && configResult.json.ok === false) fail(configResult.json.error);
+					else applyConfig(configResult.json);
+				});
+				const loginTask = requestJson(API.loginStatus).then((loginResult) => {
+					if (!current()) return;
+					if (loginResult.json && loginResult.json.ok === true) setLoginState(loginResult.json);
+				});
+				const usageTask = opts.withUsage === false
+					? Promise.resolve()
+					: requestJson(API.usage).then((usageResult) => {
+						if (!current() || usageResult.json === null || usageResult.json === undefined) return;
+						setUsage(usageResult.json);
+					});
+				const infoTask = requestJson(infoPath).then((infoResult) => {
+					if (!current()) return;
+					if (infoResult.json && infoResult.json.ok === false) fail(infoResult.json.error);
+					else applyInfo(infoResult.json, opts.resetPicks === true);
+				});
+				await Promise.allSettled([configTask, loginTask, usageTask, infoTask]);
 				// A newer load (for example the post-approval refresh) owns the
-				// state now. A slow initial /models-info or auth response must not
-				// overwrite fresh login/config/usage data with stale anonymous data.
-				if (seq !== loadSeqRef.current) return;
-				if (loginResult.json && loginResult.json.ok === true) setLoginState(loginResult.json);
-				if (configResult.json && configResult.json.ok === false) fail(configResult.json.error);
-				else applyConfig(configResult.json);
-				if (infoResult.json && infoResult.json.ok === false) fail(infoResult.json.error);
-				else applyInfo(infoResult.json, opts.resetPicks === true);
-				if (usageResult.json !== null) setUsage(usageResult.json);
+				// state now. A slow initial response must never overwrite fresh data.
+				if (!current()) return;
 				setBusy("");
 				// eslint-disable-next-line react-hooks/exhaustive-deps
 			}, []);
