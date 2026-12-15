@@ -544,6 +544,8 @@ window.__ModuleLoader__.load({
 			const [showSwitchAlpha, setShowSwitchAlpha] = react.useState(false);
 			const [usage, setUsage] = react.useState(null);
 			const [usageBusy, setUsageBusy] = react.useState(false);
+			const loadSeqRef = react.useRef(0);
+			const configSeqRef = react.useRef(0);
 			const usageSeqRef = react.useRef(0);
 			const checkSeqRef = react.useRef(0);
 			const [, setUsageClock] = react.useState(0);
@@ -614,30 +616,39 @@ window.__ModuleLoader__.load({
 				}
 			};
 
+			const loadConfig = async () => {
+				const seq = ++configSeqRef.current;
+				const { res, json } = await requestJson(API.config);
+				if (seq !== configSeqRef.current) return;
+				if (json && json.ok !== true) {
+					setConnLine({ ok: false, text: t("config.loadFailed", { msg: String(json.error || "HTTP " + res.status) }) });
+				}
+				if (json && json.ok) {
+					setConfig(json);
+					setBaseURL(json.baseURL || "");
+					if (typeof json.channel === "string") setChannel(json.channel);
+					if (typeof json.alphaVersion === "string") setAlphaVersion(json.alphaVersion);
+					setShowUsage(json.showUsage !== false);
+					announceUsageEnabled(json.showUsage !== false);
+					setHideUnavailable(json.hideUnavailableModels !== false);
+				}
+			};
+
 			react.useEffect(() => {
 				let alive = true;
+				const seq = ++loadSeqRef.current;
 				loadInfo();
 				void refreshUsage(false);
-				Promise.all([requestJson(API.config), requestJson(API.loginStatus)]).then(([configResult, loginResult]) => {
-					if (!alive) return;
-					const json = configResult.json;
-					if (json && json.ok !== true) {
-						setConnLine({ ok: false, text: t("config.loadFailed", { msg: String(json.error || "HTTP " + configResult.res.status) }) });
-					}
-					if (json && json.ok) {
-						setConfig(json);
-						setBaseURL(json.baseURL || "");
-						if (typeof json.channel === "string") setChannel(json.channel);
-						if (typeof json.alphaVersion === "string") setAlphaVersion(json.alphaVersion);
-						setShowUsage(json.showUsage !== false);
-						announceUsageEnabled(json.showUsage !== false);
-						setHideUnavailable(json.hideUnavailableModels !== false);
-					}
-					if (loginResult.json && loginResult.json.ok === true) {
-						setLoginState(loginResult.json);
-					}
+				void loadConfig();
+				requestJson(API.loginStatus).then(({ json }) => {
+					if (!alive || seq !== loadSeqRef.current) return;
+					if (json && json.ok === true) setLoginState(json);
 				});
-				return () => { alive = false; };
+				return () => {
+					alive = false;
+					loadSeqRef.current += 1;
+					configSeqRef.current += 1;
+				};
 			}, []);
 
 			react.useEffect(() => {
@@ -710,6 +721,7 @@ window.__ModuleLoader__.load({
 
 			// ── Command Code Studio browser sign-in ──
 			const startLogin = async () => {
+				loadSeqRef.current += 1;
 				setLoginBusy("start");
 				setLoginLine(null);
 				setPopupBlocked(false);
@@ -735,6 +747,7 @@ window.__ModuleLoader__.load({
 			};
 
 			const cancelLogin = async () => {
+				loadSeqRef.current += 1;
 				setLoginBusy("cancel");
 				setLoginLine(null);
 				setPopupBlocked(false);
@@ -752,6 +765,7 @@ window.__ModuleLoader__.load({
 			};
 
 			const logoutAccount = async () => {
+				loadSeqRef.current += 1;
 				setLoginBusy("logout");
 				setLoginLine(null);
 				const { res, json } = await requestJson(API.logout, {
@@ -766,6 +780,7 @@ window.__ModuleLoader__.load({
 				}
 				setLoginState(json);
 				setConfig((cur) => (cur ? { ...cur, keyConfigured: false } : cur));
+				void loadConfig();
 				setLoginLine({ ok: true, text: t("login.logoutOk") });
 				loadInfo();
 				announceUsageRefresh();
@@ -778,29 +793,65 @@ window.__ModuleLoader__.load({
 			react.useEffect(() => {
 				if (loginPhase !== "pending") return undefined;
 				let alive = true;
-				const pollTimer = setInterval(async () => {
+				let inFlight = false;
+				let pollTimer = null;
+				const schedule = (delay) => {
+					if (!alive) return;
+					if (pollTimer !== null) clearTimeout(pollTimer);
+					pollTimer = setTimeout(() => {
+						pollTimer = null;
+						void poll();
+					}, delay);
+				};
+				const poll = async () => {
+					if (!alive || inFlight) return;
+					inFlight = true;
 					const { json } = await requestJson(API.loginStatus);
-					if (!alive || !json || json.ok !== true) return;
+					inFlight = false;
+					if (!alive) return;
+					if (!json || json.ok !== true) {
+						schedule(1500);
+						return;
+					}
 					setLoginState(json);
 					if (json.state === "approved" || json.signedIn === true) {
-						clearInterval(pollTimer);
 						setPopupBlocked(false);
 						setConfig((cur) => (cur ? { ...cur, keyConfigured: true } : cur));
+						void loadConfig();
 						loadInfo();
 						announceUsageRefresh();
 						void refreshUsage(true);
 					} else if (json.state !== "pending") {
-						clearInterval(pollTimer);
 						setPopupBlocked(false);
+					} else {
+						schedule(1500);
 					}
-				}, 1500);
+				};
+				const wake = () => {
+					if (!alive || inFlight) return;
+					if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+					schedule(0);
+				};
+				if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+					document.addEventListener("visibilitychange", wake);
+				}
+				if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+					window.addEventListener("focus", wake);
+				}
+				schedule(1500);
 				const tickTimer = setInterval(() => {
 					if (alive) setLoginTick((v) => v + 1);
 				}, 15000);
 				return () => {
 					alive = false;
-					clearInterval(pollTimer);
+					if (pollTimer !== null) clearTimeout(pollTimer);
 					clearInterval(tickTimer);
+					if (typeof document !== "undefined" && typeof document.removeEventListener === "function") {
+						document.removeEventListener("visibilitychange", wake);
+					}
+					if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {
+						window.removeEventListener("focus", wake);
+					}
 				};
 				// eslint-disable-next-line react-hooks/exhaustive-deps
 			}, [loginPhase]);

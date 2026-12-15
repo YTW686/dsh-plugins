@@ -585,6 +585,7 @@ window.__ModuleLoader__.load({
 			const [conflictLine, setConflictLine] = react.useState(null);
 			const [settingUsage, setSettingUsage] = react.useState(false);
 			const [usageBusy, setUsageBusy] = react.useState(false);
+			const loadSeqRef = react.useRef(0);
 			const usageSeqRef = react.useRef(0);
 			const checkSeqRef = react.useRef(0);
 			const [, setUsageClock] = react.useState(0);
@@ -642,6 +643,7 @@ window.__ModuleLoader__.load({
 
 			const loadAll = react.useCallback(async (options) => {
 				const opts = options || {};
+				const seq = ++loadSeqRef.current;
 				setBusy(opts.busy || "load");
 				setError(null);
 				const infoPath = opts.forceInfo === true ? API.info + "?force=1" : API.info;
@@ -651,6 +653,10 @@ window.__ModuleLoader__.load({
 					opts.withUsage === false ? Promise.resolve({ json: null }) : requestJson(API.usage),
 					requestJson(API.loginStatus)
 				]);
+				// A newer load (for example the post-approval refresh) owns the
+				// state now. A slow initial /models-info or auth response must not
+				// overwrite fresh login/config/usage data with stale anonymous data.
+				if (seq !== loadSeqRef.current) return;
 				if (loginResult.json && loginResult.json.ok === true) setLoginState(loginResult.json);
 				if (configResult.json && configResult.json.ok === false) fail(configResult.json.error);
 				else applyConfig(configResult.json);
@@ -745,6 +751,7 @@ window.__ModuleLoader__.load({
 			};
 
 			const startLogin = async () => {
+				loadSeqRef.current += 1;
 				setBusy("login");
 				setError(null);
 				setNote(null);
@@ -779,6 +786,7 @@ window.__ModuleLoader__.load({
 			};
 
 			const cancelLogin = async () => {
+				loadSeqRef.current += 1;
 				setBusy("login");
 				setLoginLine(null);
 				setPopupBlocked(false);
@@ -799,6 +807,7 @@ window.__ModuleLoader__.load({
 				if (typeof window !== "undefined" && typeof window.confirm === "function" && !window.confirm(t("login.logoutConfirm"))) {
 					return;
 				}
+				loadSeqRef.current += 1;
 				setBusy("logout");
 				setLoginLine(null);
 				setError(null);
@@ -826,29 +835,73 @@ window.__ModuleLoader__.load({
 			react.useEffect(() => {
 				if (loginPhase !== "pending") return undefined;
 				let alive = true;
-				const timer = setInterval(async () => {
+				let inFlight = false;
+				let timer = null;
+				const schedule = (delay) => {
+					if (!alive) return;
+					if (timer !== null) clearTimeout(timer);
+					timer = setTimeout(() => {
+						timer = null;
+						void check();
+					}, delay);
+				};
+				const check = async () => {
+					if (!alive || inFlight) return;
+					inFlight = true;
 					const { json } = await requestJson(API.loginStatus);
-					if (!alive || !json || json.ok !== true) return;
+					inFlight = false;
+					if (!alive) return;
+					if (!json || json.ok !== true) {
+						schedule(1500);
+						return;
+					}
 					setLoginState(json);
 					if (json.state === "approved") {
-						clearInterval(timer);
 						setPopupBlocked(false);
 						const emailSuffix = json.account && json.account.email ? interpolate(t("login.email"), { email: json.account.email }) : "";
 						setLoginLine({ kind: "ok", text: interpolate(t("login.approved"), { email: emailSuffix }) });
 						await loadAll({ resetPicks: false, forceInfo: true });
 						announceUsageRefresh();
 					} else if (json.state !== "pending") {
-						clearInterval(timer);
 						setPopupBlocked(false);
+					} else {
+						schedule(1500);
 					}
-				}, 1500);
+				};
+				// Background/occluded renderers may throttle timers while the user
+				// approves in a browser. Re-check immediately on focus/visibility,
+				// and reschedule only after each status request settles.
+				const wake = () => {
+					if (!alive || inFlight) return;
+					if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+					if (timer !== null) {
+						clearTimeout(timer);
+						timer = null;
+					}
+					// Small yield lets focus and visibilitychange for the same return
+					// coalesce into one request through the inFlight guard.
+					schedule(0);
+				};
+				if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+					document.addEventListener("visibilitychange", wake);
+				}
+				if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+					window.addEventListener("focus", wake);
+				}
+				schedule(1500);
 				const clock = setInterval(() => {
 					if (alive) setNowMs(Date.now());
 				}, 1000);
 				return () => {
 					alive = false;
-					clearInterval(timer);
+					if (timer !== null) clearTimeout(timer);
 					clearInterval(clock);
+					if (typeof document !== "undefined" && typeof document.removeEventListener === "function") {
+						document.removeEventListener("visibilitychange", wake);
+					}
+					if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {
+						window.removeEventListener("focus", wake);
+					}
 				};
 				// eslint-disable-next-line react-hooks/exhaustive-deps
 			}, [loginPhase, loginCode]);

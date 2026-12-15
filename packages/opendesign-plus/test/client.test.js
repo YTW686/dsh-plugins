@@ -405,6 +405,170 @@ test("card supports summary view, empty baseURL disabled state, filters, Copy co
 	assert.ok(findAll(full, "code").some((c) => textOf(c) === "XYZ-123"), "Selectable device code rendered");
 });
 
+test("approving login survives a slow initial load and refreshes the card immediately", async () => {
+	const timers = (() => {
+		let now = 0;
+		let nextId = 1;
+		const tasks = new Map();
+		const setT = (fn, ms = 0) => { const id = nextId++; tasks.set(id, { fn, time: now + Math.max(0, ms), every: null }); return id; };
+		const setI = (fn, ms = 0) => { const every = Math.max(1, ms); const id = nextId++; tasks.set(id, { fn, time: now + every, every }); return id; };
+		const clear = (id) => { tasks.delete(id); };
+		return {
+			setTimeout: setT, clearTimeout: clear, setInterval: setI, clearInterval: clear,
+			tick(ms) {
+				now += ms;
+				for (let guard = 0; guard < 1000; guard++) {
+					let next = null;
+					for (const [id, task] of tasks) {
+						if (task.time <= now && (next === null || task.time < next.task.time)) next = { id, task };
+					}
+					if (next === null) break;
+					if (next.task.every !== null) next.task.time = now + next.task.every;
+					else tasks.delete(next.id);
+					next.task.fn();
+				}
+			}
+		};
+	})();
+	const react = (() => {
+		const hooks = [];
+		let cursor = 0;
+		let queued = false;
+		let renderCard = null;
+		let rendering = false;
+		const schedule = () => {
+			if (queued || rendering) return;
+			queued = true;
+			queueMicrotask(() => { queued = false; if (renderCard !== null) renderCard(); });
+		};
+		return {
+			hooks,
+			createElement(type, props, ...children) { return { type, props: props ?? {}, children }; },
+			useState(initial) {
+				const index = cursor++;
+				if (!(index in hooks)) hooks[index] = initial;
+				const set = (value) => {
+					const next = typeof value === "function" ? value(hooks[index]) : value;
+					if (!Object.is(next, hooks[index])) { hooks[index] = next; schedule(); }
+				};
+				return [hooks[index], set];
+			},
+			useRef(initial) { const index = cursor++; if (!(index in hooks)) hooks[index] = { current: initial }; return hooks[index]; },
+			useCallback(fn) { return fn; },
+			useEffect(fn, deps) {
+				const index = cursor++;
+				const previous = hooks[index];
+				let changed = previous === undefined;
+				if (previous !== undefined && deps !== undefined && previous.deps !== undefined) {
+					changed = deps.length !== previous.deps.length || deps.some((value, i) => !Object.is(value, previous.deps[i]));
+				}
+				hooks[index] = { fn, deps, cleanup: previous?.cleanup, pending: changed };
+			},
+			render(component, props) {
+				renderCard = () => this.render(component, props);
+				rendering = true;
+				cursor = 0;
+				const tree = component(props);
+				rendering = false;
+				for (const hook of hooks) {
+					if (hook && typeof hook.fn === "function" && hook.pending === true) {
+						hook.pending = false;
+						if (typeof hook.cleanup === "function") hook.cleanup();
+						hook.cleanup = hook.fn();
+					}
+				}
+				return tree;
+			}
+		};
+	})();
+	const flush = async () => {
+		for (let i = 0; i < 16; i++) await Promise.resolve();
+		await new Promise((resolve) => setImmediate(resolve));
+		for (let i = 0; i < 16; i++) await Promise.resolve();
+	};
+	let phase = "idle";
+	let infoCalls = 0;
+	let releaseInitialInfo = null;
+	const initialInfoGate = new Promise((resolve) => { releaseInitialInfo = resolve; });
+	const config = () => ({
+		ok: true,
+		baseURL: "https://amr-link.open-design.ai/v1",
+		defaultApi: "openai-completions",
+		showUsage: true,
+		keyConfigured: phase === "approved",
+		accountConfigured: phase === "approved",
+		accountEmail: phase === "approved" ? "user@example.com" : ""
+	});
+	const info = () => ({ ok: true, modelSource: "catalog", fromCatalog: true, served: [], configured: [], candidates: [], conflicts: [] });
+	const loginStatus = () => phase === "approved"
+		? { ok: true, state: "approved", error: null, account: { email: "user@example.com", uid: "u1" }, workspaceId: "w1", accountConfigured: true }
+		: { ok: true, state: phase, error: null, account: null, workspaceId: null, accountConfigured: false };
+	const reply = (body) => ({ ok: true, status: 200, json: async () => body });
+	const fetchImpl = async (url, init) => {
+		const path = String(url).split("?")[0];
+		const method = init && init.method ? init.method : "GET";
+		if (path.endsWith("/config")) return reply(method === "POST" ? { ...config(), ok: true } : config());
+		if (path.endsWith("/models-info")) {
+			infoCalls += 1;
+			if (infoCalls === 1) await initialInfoGate;
+			return reply(info());
+		}
+		if (path.endsWith("/usage")) return reply({ ok: true, source: "account", quota: null });
+		if (path.endsWith("/login/status")) return reply(loginStatus());
+		if (path.endsWith("/login/start")) {
+			phase = "pending";
+			return reply({ ok: true, state: "pending", userCode: "ABCD-EFGH", url: "https://open-design.ai/activate", expiresAt: Date.now() + 300000, error: null, account: null, workspaceId: null });
+		}
+		throw new Error(`unexpected fetch ${method} ${url}`);
+	};
+	let descriptorWithFetch = null;
+	runInContext(source, createContext({
+		window: { __ModuleLoader__: { load(value) { descriptorWithFetch = value; } }, open() { return null; }, addEventListener() {}, removeEventListener() {} },
+		fetch: fetchImpl,
+		console,
+		setInterval: timers.setInterval,
+		clearInterval: timers.clearInterval,
+		setTimeout: timers.setTimeout,
+		clearTimeout: timers.clearTimeout
+	}));
+	const client = descriptorWithFetch.factory((name) => name === "react" ? react : {});
+	const regs = [];
+	const dictionaries = {};
+	client.apply({
+		locale: { register: (ns, dict) => { dictionaries[ns] = dict; return () => {}; }, bind: () => (key) => dictionaries["dsh-opendesign-plus"].zh[key] },
+		effect: (fn) => fn(),
+		slots: { inject: (_name, register) => register(), register: (options, component) => { regs.push({ options, component }); return () => {}; } }
+	});
+	const Card = regs.find((entry) => entry.options.name === "plugins.bundle.config").component;
+	const t = (key) => dictionaries["dsh-opendesign-plus"].zh[key];
+	react.render(Card, { t });
+	await flush();
+	let tree = react.render(Card, { t });
+	const loginButton = findAll(tree, "button").find((node) => textOf(node) === t("login.start"));
+	assert.ok(loginButton, "initial anonymous card offers login");
+	await loginButton.props.onClick();
+	await flush();
+	tree = react.render(Card, { t });
+	assert.match(textOf(tree), /ABCD-EFGH/, "pending approval code is visible");
+
+	// The slow initial load resolves while the browser sign-in is still pending.
+	// Its stale anonymous snapshot must not erase pending state or stop polling.
+	releaseInitialInfo();
+	await flush();
+	tree = react.render(Card, { t });
+	assert.match(textOf(tree), /ABCD-EFGH/, "stale initial load does not overwrite pending login");
+
+	// Approval happens in the browser; the next poll refresh lands immediately.
+	phase = "approved";
+	timers.tick(1500);
+	await flush();
+	tree = react.render(Card, { t });
+	const signedInText = textOf(tree);
+	assert.match(signedInText, /已登录可用/, "account status refreshes without remounting the card");
+	assert.match(signedInText, /已登录 OpenDesign 账号（user@example\.com）/, "success line shows the signed-in email");
+	assert.doesNotMatch(signedInText, /尚未登录|ABCD-EFGH/);
+});
+
 test("the card follows the shared Account → Connection → Usage → Models layout", () => {
 	const react = makeReact();
 	const { registrations, dictionaries } = mount(react);

@@ -563,6 +563,8 @@ window.__ModuleLoader__.load({
 			const [usage, setUsage] = react.useState(null);
 			const [usageBusy, setUsageBusy] = react.useState(false);
 			const [settingUsage, setSettingUsage] = react.useState(false);
+			const loadSeqRef = react.useRef(0);
+			const configSeqRef = react.useRef(0);
 			const usageSeqRef = react.useRef(0);
 			const checkSeqRef = react.useRef(0);
 			const [, setUsageClock] = react.useState(0);
@@ -619,21 +621,27 @@ window.__ModuleLoader__.load({
 				}
 			};
 
+			const loadConfig = async () => {
+				const seq = ++configSeqRef.current;
+				const { json } = await requestJson(API.config);
+				if (seq !== configSeqRef.current) return;
+				if (json && json.ok) {
+					setConfig(json);
+					setBaseURL(json.baseURL || "");
+					setShowUsage(json.showUsage !== false);
+					announceUsageEnabled(json.showUsage !== false);
+				}
+			};
+
 			react.useEffect(() => {
 				let alive = true;
+				const seq = ++loadSeqRef.current;
 				// the card opens with the live model list already loaded, so no
 				// button press is needed to see or change the selection
 				loadInfo();
-				Promise.all([requestJson(API.config), requestJson(API.loginStatus)]).then(([configResult, loginResult]) => {
-					if (!alive) return;
-					const configJson = configResult.json;
-					if (configJson && configJson.ok) {
-						setConfig(configJson);
-						setBaseURL(configJson.baseURL || "");
-						setShowUsage(configJson.showUsage !== false);
-						announceUsageEnabled(configJson.showUsage !== false);
-					}
-					const loginJson = loginResult.json;
+				void loadConfig();
+				requestJson(API.loginStatus).then(({ json: loginJson }) => {
+					if (!alive || seq !== loadSeqRef.current) return;
 					if (loginJson && loginJson.ok === true) {
 						setLoginState(loginJson);
 						if (loginJson.state === "choose_workspace" && Array.isArray(loginJson.workspaces) && loginJson.workspaces.length > 0) {
@@ -641,7 +649,11 @@ window.__ModuleLoader__.load({
 						}
 					}
 				});
-				return () => { alive = false; };
+				return () => {
+					alive = false;
+					loadSeqRef.current += 1;
+					configSeqRef.current += 1;
+				};
 			}, []);
 
 			const saveConnection = async () => {
@@ -693,6 +705,7 @@ window.__ModuleLoader__.load({
 			};
 
 			const startLogin = async () => {
+				loadSeqRef.current += 1;
 				setLoginBusy("start");
 				setLoginLine(null);
 				setCopiedCode(false);
@@ -725,6 +738,7 @@ window.__ModuleLoader__.load({
 			};
 
 			const cancelLogin = async () => {
+				loadSeqRef.current += 1;
 				setLoginBusy("cancel");
 				setLoginLine(null);
 				setPopupBlocked(false);
@@ -746,6 +760,7 @@ window.__ModuleLoader__.load({
 
 			const chooseWorkspace = async () => {
 				if (!workspaceChoice) return;
+				loadSeqRef.current += 1;
 				setLoginBusy("workspace");
 				setLoginLine(null);
 				const { res, json } = await requestJson(API.loginWorkspace, {
@@ -759,6 +774,7 @@ window.__ModuleLoader__.load({
 					return;
 				}
 				setLoginState(json);
+				void loadConfig();
 				loadInfo();
 				announceUsageRefresh();
 				void refreshUsage(true);
@@ -768,6 +784,7 @@ window.__ModuleLoader__.load({
 				if (typeof window !== "undefined" && typeof window.confirm === "function" && !window.confirm(t("login.logoutConfirm"))) {
 					return;
 				}
+				loadSeqRef.current += 1;
 				setLoginBusy("logout");
 				setLoginLine(null);
 				const { res, json } = await requestJson(API.logout, {
@@ -782,6 +799,7 @@ window.__ModuleLoader__.load({
 				}
 				setLoginState(json);
 				setLoginLine({ ok: true, text: t("login.loggedOut") });
+				void loadConfig();
 				loadInfo();
 				announceUsageRefresh();
 				if (json.keyConfigured === true) {
@@ -800,32 +818,67 @@ window.__ModuleLoader__.load({
 			react.useEffect(() => {
 				if (loginPhase !== "pending") return undefined;
 				let alive = true;
-				const statusTimer = setInterval(async () => {
+				let inFlight = false;
+				let statusTimer = null;
+				const schedule = (delay) => {
+					if (!alive) return;
+					if (statusTimer !== null) clearTimeout(statusTimer);
+					statusTimer = setTimeout(() => {
+						statusTimer = null;
+						void poll();
+					}, delay);
+				};
+				const poll = async () => {
+					if (!alive || inFlight) return;
+					inFlight = true;
 					const { json } = await requestJson(API.loginStatus);
-					if (!alive || !json || json.ok !== true) return;
+					inFlight = false;
+					if (!alive) return;
+					if (!json || json.ok !== true) {
+						schedule(1500);
+						return;
+					}
 					setLoginState(json);
 					if (json.state === "approved") {
-						clearInterval(statusTimer);
 						setPopupBlocked(false);
+						void loadConfig();
 						loadInfo();
 						announceUsageRefresh();
 						void refreshUsage(true);
 					} else if (json.state === "choose_workspace" && Array.isArray(json.workspaces) && json.workspaces.length > 0) {
 						setWorkspaceChoice(json.workspaces[0].id);
-						clearInterval(statusTimer);
 						setPopupBlocked(false);
 					} else if (json.state !== "pending") {
-						clearInterval(statusTimer);
 						setPopupBlocked(false);
+					} else {
+						schedule(1500);
 					}
-				}, 1500);
+				};
+				const wake = () => {
+					if (!alive || inFlight) return;
+					if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+					schedule(0);
+				};
+				if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+					document.addEventListener("visibilitychange", wake);
+				}
+				if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+					window.addEventListener("focus", wake);
+				}
+				schedule(1500);
 				const clockTimer = setInterval(() => {
 					if (alive) setNowMs(Date.now());
 				}, 1000);
 				return () => {
 					alive = false;
-					clearInterval(statusTimer);
+					if (statusTimer !== null) clearTimeout(statusTimer);
 					clearInterval(clockTimer);
+					if (typeof document !== "undefined" && typeof document.removeEventListener === "function") {
+						document.removeEventListener("visibilitychange", wake);
+					}
+					if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {
+						window.removeEventListener("focus", wake);
+					}
 				};
 				// eslint-disable-next-line react-hooks/exhaustive-deps
 			}, [loginPhase, loginCode]);
