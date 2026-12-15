@@ -1,5 +1,11 @@
 # dsh-opencode-go-plus
 
+## 1.4.1
+
+### Patch Changes
+
+- 045f9e2: Fix styles disappearing after in-place plugin updates or hot reloads: inject each client stylesheet inside the Cordis `apply` lifecycle with its own cleanup, instead of a one-time side effect that could skip injection while an older style tag was still present.
+
 ## 1.4.0
 
 ### Minor Changes
