@@ -356,8 +356,11 @@ window.__ModuleLoader__.load({
 				".odp-err{color:var(--dsw-alias-state-error-primary)}",
 				".odp-warn{color:var(--dsw-alias-state-warning-primary,var(--dsw-alias-state-warn-primary,#c98a00))}",
 				".odp-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;row-gap:8px;min-width:0}",
+				".odp-row-top{align-items:flex-start}",
 				".odp-col{display:flex;flex-direction:column;gap:8px;min-width:0}",
 				".odp-field-group{flex:1 1 220px;min-width:min(180px,100%);max-width:100%;display:flex;flex-direction:column;gap:4px;box-sizing:border-box}",
+				".odp-field-group.odp-field-grow{flex:2 1 320px}",
+				".odp-field-group.odp-field-compact{flex:1 1 200px;max-width:320px}",
 				".odp-field{flex:1 1 180px;min-width:min(180px,100%);max-width:100%;box-sizing:border-box;height:32px;padding:0 10px;font:inherit;font-size:13px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}",
 				".odp-field-group>.odp-field{flex:0 0 auto;width:100%;min-width:0}",
 				".odp-field:disabled{opacity:.5}",
@@ -1222,8 +1225,8 @@ window.__ModuleLoader__.load({
 					h("div", { key: "title", className: "odp-section-head" }, [
 						h("h3", { key: "text", className: "odp-section-title" }, t("section.connection"))
 					]),
-					h("div", { key: "row", className: "odp-row" }, [
-						h("label", { key: "base", className: "odp-field-group", htmlFor: "odp-base" }, [
+					h("div", { key: "row", className: "odp-row odp-row-top" }, [
+						h("label", { key: "base", className: "odp-field-group odp-field-grow", htmlFor: "odp-base" }, [
 							h("span", { key: "l", className: "odp-label" }, t("field.baseUrl")),
 							h("input", {
 								key: "i",
@@ -1235,16 +1238,16 @@ window.__ModuleLoader__.load({
 								onChange: (event) => setBaseURL(event.target.value)
 							})
 						]),
-						h("label", { key: "api", className: "odp-field-group", htmlFor: "odp-api" }, [
+						h("label", { key: "api", className: "odp-field-group odp-field-compact", htmlFor: "odp-api" }, [
 							h("span", { key: "l", className: "odp-label" }, t("field.defaultApi")),
 							h("select", { key: "s", id: "odp-api", className: "odp-field", value: defaultApi, onChange: (event) => setDefaultApi(event.target.value) }, [
 								h("option", { key: "chat", value: "openai-completions" }, t("api.chat")),
 								h("option", { key: "responses", value: "openai-responses" }, t("api.responses")),
 								h("option", { key: "messages", value: "anthropic-messages" }, t("api.messages"))
-							])
+							]),
+							h("span", { key: "h", className: "odp-hint" }, protocolHint(t, defaultApi))
 						])
 					]),
-					h("div", { key: "hint", className: "odp-hint" }, protocolHint(t, defaultApi)),
 					h("div", { key: "actions", className: "odp-row" }, [
 						h("button", { key: "save", type: "button", className: "odp-btn odp-primary", disabled: busy !== "" || baseURL.trim().length === 0, onClick: save }, busy === "save" ? t("btn.saving") : t("btn.save")),
 						h("button", { key: "test", type: "button", className: "odp-btn", disabled: busy !== "" || baseURL.trim().length === 0, onClick: test }, busy === "test" ? t("status.testing") : t("btn.test"))

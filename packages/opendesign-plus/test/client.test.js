@@ -419,6 +419,27 @@ test("the card follows the shared Account → Connection → Usage → Models la
 	assert.ok(findAll(tree, "button").some((node) => textOf(node) === "刷新列表"));
 });
 
+test("connection fields give the URL room and keep protocol help under its compact select", () => {
+	const react = makeReact();
+	const { registrations, dictionaries } = mount(react);
+	const Card = registrations.find((entry) => entry.options.name === "plugins.bundle.config").component;
+	const tree = react.render(Card, { t: translator(dictionaries) });
+	const row = findAll(tree, "div").find((node) => node.props?.className === "odp-row odp-row-top");
+	assert.ok(row, "connection row aligns multi-line field groups to the top");
+	const groups = findAll(row, "label").filter((node) => typeof node.props?.className === "string" && node.props.className.includes("odp-field-group"));
+	assert.equal(groups.length, 2);
+	assert.match(groups[0].props.className, /odp-field-grow/);
+	assert.match(groups[1].props.className, /odp-field-compact/);
+	const apiLabel = groups[1];
+	const hint = findAll(apiLabel, "span").find((node) => node.props?.className === "odp-hint");
+	assert.ok(hint, "protocol helper text lives inside the protocol field group");
+	assert.match(textOf(hint), /完整思维链/);
+	assert.equal(findAll(apiLabel, "select").length, 1);
+	const rowText = textOf(row);
+	assert.match(rowText, /网关地址/);
+	assert.match(rowText, /默认接口协议/);
+});
+
 test("the unified card renders quota details and two-line model rows", () => {
 	const now = Date.now();
 	const react = makeReact({

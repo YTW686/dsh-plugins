@@ -55,8 +55,11 @@ export function cardCss(prefix) {
 		`.${p}-warn{color:var(--dsw-alias-state-warning-primary,var(--dsw-alias-state-warn-primary,#c98a00))}`,
 		// ── layout & form controls ──
 		`.${p}-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;row-gap:8px;min-width:0}`,
+		`.${p}-row-top{align-items:flex-start}`,
 		`.${p}-col{display:flex;flex-direction:column;gap:8px;min-width:0}`,
 		`.${p}-field-group{flex:1 1 220px;min-width:min(180px,100%);max-width:100%;display:flex;flex-direction:column;gap:4px;box-sizing:border-box}`,
+		`.${p}-field-group.${p}-field-grow{flex:2 1 320px}`,
+		`.${p}-field-group.${p}-field-compact{flex:1 1 200px;max-width:320px}`,
 		`.${p}-field{flex:1 1 180px;min-width:min(180px,100%);max-width:100%;box-sizing:border-box;height:32px;padding:0 10px;font:inherit;font-size:13px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}`,
 		`.${p}-field-group>.${p}-field{flex:0 0 auto;width:100%;min-width:0}`,
 		`.${p}-field:disabled{opacity:.5}`,
