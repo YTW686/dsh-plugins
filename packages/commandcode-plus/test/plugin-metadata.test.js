@@ -14,6 +14,8 @@ test("package publishes DSH-localized Command Code metadata", async () => {
 	const icon = await readFile(new URL("../assets/commandcode-plus.svg", import.meta.url), "utf8");
 	const readme = await readFile(new URL("../README.md", import.meta.url), "utf8");
 	const readmeZh = await readFile(new URL("../README.zh.md", import.meta.url), "utf8");
+	const detail = await readFile(new URL("../docs/DETAIL.md", import.meta.url), "utf8");
+	const detailZh = await readFile(new URL("../docs/DETAIL.zh.md", import.meta.url), "utf8");
 
 	// Current DSH resolves this resource before loading the plugin. Older DSH
 	// ignores it and keeps package.json's English description as its fallback.
@@ -40,6 +42,19 @@ test("package publishes DSH-localized Command Code metadata", async () => {
 	}
 	assert.equal(en.meta.title, "Command Code Plus");
 	assert.equal(zh.meta.title, "Command Code Plus");
+	assert.equal(en.meta.detail, "docs/DETAIL.md");
+	assert.equal(zh.meta.detail, "docs/DETAIL.zh.md");
+	assert.ok(manifest.files.includes("docs"));
+	assert.ok(Buffer.byteLength(detail, "utf8") <= 1024 * 1024);
+	assert.ok(Buffer.byteLength(detailZh, "utf8") <= 1024 * 1024);
+	assert.match(detail, /^> Unofficial community plugin/);
+	assert.match(detail, /## Features/);
+	assert.match(detail, /## Quick start/);
+	assert.doesNotMatch(detail, /[\u4e00-\u9fff]/);
+	assert.match(detailZh, /^> 非官方社区插件/);
+	assert.match(detailZh, /## 核心特性/);
+	assert.match(detailZh, /## 快速开始/);
+	assert.doesNotMatch(detailZh, /<a\s|<img\s/);
 	assert.match(zh.meta.description, /Command Code/);
 	assert.match(import.meta.resolve("dsh-commandcode-plus/locale/zh.json"), /locale\/zh\.json$/);
 	// The two locale dictionaries must stay key-for-key in sync: the card falls

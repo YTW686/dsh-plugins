@@ -14,6 +14,8 @@ test("package publishes DSH-localized Plus metadata", async () => {
 	const icon = await readFile(new URL("../assets/opencode-go-plus.svg", import.meta.url), "utf8");
 	const readme = await readFile(new URL("../README.md", import.meta.url), "utf8");
 	const readmeZh = await readFile(new URL("../README.zh.md", import.meta.url), "utf8");
+	const detail = await readFile(new URL("../docs/DETAIL.md", import.meta.url), "utf8");
+	const detailZh = await readFile(new URL("../docs/DETAIL.zh.md", import.meta.url), "utf8");
 
 	// Current DSH resolves this resource before loading the plugin. Older DSH
 	// ignores it and keeps package.json's English description as its fallback.
@@ -39,6 +41,19 @@ test("package publishes DSH-localized Plus metadata", async () => {
 		assert.equal(manifest.peerDependencies[peer], dshPeerRange);
 	}
 	assert.equal(en.meta.title, "OpenCode GO Plus");
+	assert.equal(en.meta.detail, "docs/DETAIL.md");
+	assert.equal(zh.meta.detail, "docs/DETAIL.zh.md");
+	assert.ok(manifest.files.includes("docs"));
+	assert.ok(Buffer.byteLength(detail, "utf8") <= 1024 * 1024);
+	assert.ok(Buffer.byteLength(detailZh, "utf8") <= 1024 * 1024);
+	assert.match(detail, /^> Unofficial community plugin/);
+	assert.match(detail, /## Features/);
+	assert.match(detail, /Sign in to OpenCode/);
+	assert.doesNotMatch(detail, /[\u4e00-\u9fff]/);
+	assert.match(detailZh, /^> 非官方社区插件/);
+	assert.match(detailZh, /## 核心特性/);
+	assert.match(detailZh, /登录 OpenCode 账号/);
+	assert.doesNotMatch(detailZh, /<a\s|<img\s/);
 	assert.match(en.meta.description, /Sign in to your OpenCode account/);
 	assert.equal(zh.meta.description, "将 OpenCode GO 作为独立 LLM 提供商使用；支持在浏览器登录 OpenCode 账号并自动续期、配置网关和启用的模型，并在侧边栏显示套餐用量，不会改动 llm-pi-ai。");
 	assert.match(import.meta.resolve("dsh-opencode-go-plus/locale/zh.json"), /locale\/zh\.json$/);

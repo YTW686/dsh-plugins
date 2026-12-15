@@ -1,6 +1,7 @@
 {
   "meta": {
     "title": "OpenDesign Plus",
-    "description": "Use OpenDesign (Go subscription) as a standalone LLM provider. Reads the gateway's live model list and serves each model on Chat Completions, Responses or Anthropic Messages — without changing llm-pi-ai."
+    "description": "Use OpenDesign (Go subscription) as a standalone LLM provider. Reads the gateway's live model list and serves each model on Chat Completions, Responses or Anthropic Messages — without changing llm-pi-ai.",
+    "detail": "docs/DETAIL.md"
   }
 }

@@ -14,6 +14,7 @@
   "files": [
     "assets/*.svg",
     "locale/*.json",
+    "docs",
     "lib",
     "cordis.patch.yml",
     "README.md",
