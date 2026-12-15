@@ -1,0 +1,14 @@
+packages:
+  - "packages/*"
+autoInstallPeers: true
+publicHoistPattern:
+  - "@deepseek-ai/*"
+overrides:
+  "@deepseek-ai/dsh-credentials": "0.3.0-rc.2"
+  "@deepseek-ai/dsh-launch-environment": "0.3.0-rc.2"
+  "@deepseek-ai/dsh-llm": "0.3.0-rc.2"
+allowBuilds:
+  "@google/genai": false
+  protobufjs: false
+minimumReleaseAgeExclude:
+  - "@deepseek-ai/*"

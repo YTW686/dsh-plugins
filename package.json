@@ -1,0 +1,19 @@
+{
+  "name": "dsh-plugins-monorepo",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.24.0",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "scripts": {
+    "test": "pnpm -r test",
+    "pack:check": "pnpm -r exec pnpm pack --dry-run",
+    "changeset": "changeset",
+    "version-packages": "changeset version",
+    "release": "NPM_CONFIG_PROVENANCE=true changeset publish"
+  },
+  "devDependencies": {
+    "@changesets/cli": "^2.29.4"
+  }
+}

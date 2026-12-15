@@ -1,0 +1,64 @@
+{
+  "name": "dsh-opencode-go-plus",
+  "version": "1.2.2",
+  "description": "DSH plugin: standalone OpenCode GO LlmAdapter — owns its provider route outright (per-model wire protocol incl. union-alpha's anthropic-messages), manages models/context/modality/effort declarations in its own settings namespace, and shows plan quota bars in the sidebar; never touches llm-pi-ai",
+  "icon": "assets/opencode-go-plus.svg",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "assets/*.svg",
+    "locale/*.json",
+    "lib",
+    "cordis.patch.yml"
+  ],
+  "scripts": {
+    "test": "node --test"
+  },
+  "keywords": [
+    "dsh",
+    "deepseek-harness",
+    "opencode",
+    "opencode-go",
+    "models",
+    "refresh",
+    "plugin",
+    "cordis",
+    "usage",
+    "quota"
+  ],
+  "engines": {
+    "node": ">=22.19.0",
+    "dsh": ">=0.1.0-rc.8 <0.4.0-0"
+  },
+  "dependencies": {
+    "@yumusb/dsh-plugin-kit": "workspace:^"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh-credentials": ">=0.1.0-rc.8 <0.4.0-0",
+    "@deepseek-ai/dsh-launch-environment": ">=0.1.0-rc.8 <0.4.0-0",
+    "@deepseek-ai/dsh-llm": ">=0.1.0-rc.8 <0.4.0-0"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/yumusb/dsh-plugins.git",
+    "directory": "packages/opencode-go-plus"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-runtime"
+      ]
+    }
+  }
+}

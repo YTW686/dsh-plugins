@@ -1,0 +1,88 @@
+name: DSH Compatibility Matrix
+
+on:
+  schedule:
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+
+jobs:
+  matrix:
+    name: DSH ${{ matrix.dsh }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        dsh: ["0.2.1-rc.2", "0.3.0-rc.2", "latest"]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Swap DSH overrides to ${{ matrix.dsh }} and install
+        run: |
+          TARGET="${{ matrix.dsh }}"
+          if [ "$TARGET" = "latest" ]; then
+            TARGET="$(npm view @deepseek-ai/dsh-llm version)"
+          fi
+          echo "Testing against @deepseek-ai/dsh-*@${TARGET}"
+          node -e '
+            const fs = require("node:fs");
+            const ver = process.argv[1];
+            const src = fs.readFileSync("pnpm-workspace.yaml", "utf8");
+            const next = src.replace(
+              /("@deepseek-ai\/dsh-(?:credentials|launch-environment|llm)":\s*)"[^"]+"/g,
+              `$1"${ver}"`
+            );
+            fs.writeFileSync("pnpm-workspace.yaml", next);
+          ' "$TARGET"
+          pnpm install --no-frozen-lockfile
+
+      - name: Run full workspace test suite
+        run: pnpm test
+
+  newest-rc:
+    name: DSH newest published version
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Resolve newest @deepseek-ai/dsh-llm version and install
+        run: |
+          NEWEST="$(node -e '
+            const { execFileSync } = require("node:child_process");
+            const versions = JSON.parse(execFileSync("npm", ["view", "@deepseek-ai/dsh-llm", "versions", "--json"], { encoding: "utf8" }));
+            console.log(Array.isArray(versions) ? versions.at(-1) : versions);
+          ')"
+          echo "Testing against newest @deepseek-ai/dsh-llm@${NEWEST}"
+          node -e '
+            const fs = require("node:fs");
+            const ver = process.argv[1];
+            const src = fs.readFileSync("pnpm-workspace.yaml", "utf8");
+            const next = src.replace(
+              /("@deepseek-ai\/dsh-(?:credentials|launch-environment|llm)":\s*)"[^"]+"/g,
+              `$1"${ver}"`
+            );
+            fs.writeFileSync("pnpm-workspace.yaml", next);
+          ' "$NEWEST"
+          pnpm install --no-frozen-lockfile
+
+      - name: Run full workspace test suite
+        run: pnpm test
