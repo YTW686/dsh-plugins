@@ -269,7 +269,7 @@ test("dictionaries have zero unused keys", () => {
 	}
 });
 
-test("bundle injects scoped CSS once into document.head including collapsed rail", () => {
+test("bundle injects scoped CSS through the apply lifecycle and survives an in-place reload", () => {
 	const tags = [];
 	let descriptorWithDoc = null;
 	const doc = {
@@ -277,7 +277,14 @@ test("bundle injects scoped CSS once into document.head including collapsed rail
 			return tags.find((tag) => sel.includes(tag.dataset.pluginCss)) ?? null;
 		},
 		createElement() {
-			return { dataset: {}, textContent: "" };
+			return {
+				dataset: {},
+				textContent: "",
+				remove() {
+					const index = tags.indexOf(this);
+					if (index >= 0) tags.splice(index, 1);
+				}
+			};
 		},
 		head: {
 			appendChild(tag) {
@@ -295,18 +302,38 @@ test("bundle injects scoped CSS once into document.head including collapsed rail
 		clearTimeout
 	}));
 	const react = makeReact({ 0: SAMPLE_USAGE });
+	const cleanups = [];
+	const makeCtx = () => ({
+		locale: { register: () => () => {}, bind: () => (k) => k },
+		effect: (fn) => { const cleanup = fn(); if (typeof cleanup === "function") cleanups.push(cleanup); return cleanup; },
+		slots: { inject: (_n, r) => r(), register: (o, c) => { regs.push({ o, c }); return () => {}; } }
+	});
+	const regs = [];
 	const client = descriptorWithDoc.factory((name) => (name === "react" ? react : {}));
-	assert.equal(tags.length, 1);
+	assert.equal(tags.length, 0, "evaluating the factory must not mutate document.head");
+	client.apply(makeCtx());
+	assert.equal(tags.length, 1, "apply injects the stylesheet into document.head");
 	assert.equal(tags[0].dataset.pluginCss, "dsh-opendesign-plus/card.css");
 	assert.match(tags[0].textContent, /\.odsw-rail/);
 	assert.doesNotMatch(tags[0].textContent, /input\[type=password\]/);
 
-	const regs = [];
-	client.apply({
-		locale: { register: () => () => {}, bind: () => (k) => k },
-		effect: (fn) => fn(),
-		slots: { inject: (_n, r) => r(), register: (o, c) => { regs.push({ o, c }); return () => {}; } }
-	});
+	// Simulate an in-place plugin update: a fresh module instance applies while
+	// the previous module's <style> is still present, then the old instance is
+	// disposed. The new module's own tag must remain in place.
+	const firstStyleCleanup = cleanups[0];
+	const reloaded = descriptorWithDoc.factory((name) => (name === "react" ? react : {}));
+	reloaded.apply(makeCtx());
+	assert.equal(tags.length, 2, "the new module owns and injects a fresh style tag");
+	assert.match(tags[1].textContent, /\.odp-card/);
+	firstStyleCleanup();
+	assert.equal(tags.length, 1, "disposing the old module removes only its own style tag");
+	assert.equal(tags[0].dataset.pluginCss, "dsh-opendesign-plus/card.css");
+	assert.match(tags[0].textContent, /\.odsw-rail/);
+	// Cleanup functions are idempotent; unloading the active module removes its
+	// own stylesheet and leaves no orphaned style tag behind.
+	for (const cleanup of cleanups) cleanup();
+	assert.equal(tags.length, 0);
+
 	const SidebarUsage = regs.find((r) => r.o.name === "sidebar.footer.action").c;
 	const railTree = react.render(SidebarUsage, { wide: false, t: (k) => k });
 	assert.equal(railTree.props.className, "odsw-rail");

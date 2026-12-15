@@ -340,11 +340,7 @@ window.__ModuleLoader__.load({
 
 		// ── styles (injected once) ──
 		const CSS_ID = "dsh-opencode-go-plus/card.css";
-		if (typeof document !== "undefined" && document.querySelector("style[data-plugin-css=\"" + CSS_ID + "\"]") === null) {
-			const tag = document.createElement("style");
-			tag.dataset.plugin = "dsh-opencode-go-plus";
-			tag.dataset.pluginCss = CSS_ID;
-			tag.textContent = [
+		const CSS_TEXT = [
 				// @dsh-card-css-start — generated from packages/plugin-kit/lib/client-theme.js by `pnpm sync:ui`; do not edit by hand
 				".ocgp-card{border:1px solid var(--dsw-alias-border-l2);border-radius:12px;list-style:none;background:var(--dsw-alias-bg-layer-3);padding:14px 16px;display:flex;flex-direction:column;gap:12px;color:var(--dsw-alias-label-primary);font-size:13px;line-height:1.5;box-sizing:border-box;min-width:0}",
 				".ocgp-head{display:flex;flex-direction:column;gap:4px;min-width:0}",
@@ -447,9 +443,7 @@ window.__ModuleLoader__.load({
 				".ocgp-uw-rail.crit{color:var(--dsw-alias-state-error-primary)}",
 				".ocgp-uw-refresh:focus-visible{outline:2px solid var(--dsw-alias-button-primary-fill);outline-offset:2px}",
 				// @dsh-sidebar-css-end
-			].join("\n");
-			document.head.appendChild(tag);
-		}
+		].join("\n");
 
 		/**
 		 * Compact capacity spelling. Vendors mix the two bases — 384000 is
@@ -2105,6 +2099,15 @@ window.__ModuleLoader__.load({
 		const inject = ["slots", "locale"];
 
 		function apply(ctx) {
+			ctx.effect(() => {
+				if (typeof document === "undefined" || document.head === undefined) return undefined;
+				const tag = document.createElement("style");
+				tag.dataset.plugin = "dsh-opencode-go-plus";
+				tag.dataset.pluginCss = CSS_ID;
+				tag.textContent = CSS_TEXT;
+				document.head.appendChild(tag);
+				return () => { if (typeof tag.remove === "function") tag.remove(); };
+			}, "dsh-opencode-go-plus: client styles");
 			ctx.effect(() => ctx.locale.register(NS, { zh, en }), "dsh-opencode-go-plus: dictionaries");
 			const t = ctx.locale.bind(NS);
 			const renderCard = (props) => {

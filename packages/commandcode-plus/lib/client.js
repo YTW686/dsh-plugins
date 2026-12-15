@@ -323,11 +323,7 @@ window.__ModuleLoader__.load({
 
 		// ── styles (injected once; scoped to ccgp-/ccgw- to avoid collisions) ──
 		const CSS_ID = "dsh-commandcode-plus/card.css";
-		if (typeof document !== "undefined" && document.querySelector("style[data-plugin-css=\"" + CSS_ID + "\"]") === null) {
-			const tag = document.createElement("style");
-			tag.dataset.plugin = "dsh-commandcode-plus";
-			tag.dataset.pluginCss = CSS_ID;
-			tag.textContent = [
+		const CSS_TEXT = [
 				// @dsh-card-css-start — generated from packages/plugin-kit/lib/client-theme.js by `pnpm sync:ui`; do not edit by hand
 				".ccgp-card{border:1px solid var(--dsw-alias-border-l2);border-radius:12px;list-style:none;background:var(--dsw-alias-bg-layer-3);padding:14px 16px;display:flex;flex-direction:column;gap:12px;color:var(--dsw-alias-label-primary);font-size:13px;line-height:1.5;box-sizing:border-box;min-width:0}",
 				".ccgp-head{display:flex;flex-direction:column;gap:4px;min-width:0}",
@@ -432,9 +428,7 @@ window.__ModuleLoader__.load({
 				".ccgw-rows{display:flex;flex-direction:column;gap:4px;min-width:0}",
 				".ccgw-plan{display:block;min-width:0;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-tertiary);font-size:10px;line-height:14px;font-weight:400}",
 				// @dsh-sidebar-css-end
-			].join("\n");
-			document.head.appendChild(tag);
-		}
+		].join("\n");
 
 		function fmtCap(n) {
 			if (typeof n !== "number" || !Number.isFinite(n) || n <= 0) return null;
@@ -2019,6 +2013,15 @@ window.__ModuleLoader__.load({
 		const inject = ["slots", "locale"];
 
 		function apply(ctx) {
+			ctx.effect(() => {
+				if (typeof document === "undefined" || document.head === undefined) return undefined;
+				const tag = document.createElement("style");
+				tag.dataset.plugin = "dsh-commandcode-plus";
+				tag.dataset.pluginCss = CSS_ID;
+				tag.textContent = CSS_TEXT;
+				document.head.appendChild(tag);
+				return () => { if (typeof tag.remove === "function") tag.remove(); };
+			}, "dsh-commandcode-plus: client styles");
 			ctx.effect(() => ctx.locale.register(NS, { zh, en }), "dsh-commandcode-plus: dictionaries");
 			const t = ctx.locale.bind(NS);
 			const renderCard = (props) => {
