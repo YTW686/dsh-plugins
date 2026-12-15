@@ -1,5 +1,11 @@
 # @yumusb/dsh-plugin-kit
 
+## 0.2.0
+
+### Minor Changes
+
+- 8eb269d: Extract shared config-schema, catalog, modelsdev, adapter, and host helpers into `@yumusb/dsh-plugin-kit`; add Command Code Studio browser sign-in and `/commandcode-plus-usage`; add OpenDesign logout and `/opendesign-plus-{refresh,usage}` commands; harden mutation routes, remove dead code, polish card/sidebar UX, and refresh READMEs and package metadata across all plugins.
+
 ## 0.1.1
 
 ### Patch Changes
