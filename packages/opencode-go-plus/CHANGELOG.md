@@ -1,5 +1,13 @@
 # dsh-opencode-go-plus
 
+## 1.4.4
+
+### Patch Changes
+
+- d6026a4: Fix vertically off-center text inside plugin `<select>` controls by using a shared themed select wrapper: native appearance removed, explicit 30px line box within the 32px field, right-side chevron drawn in theme tokens, and the same treatment applied to OpenDesign's protocol picker and OpenCode GO's workspace picker.
+- Updated dependencies [d6026a4]
+  - @yumusb/dsh-plugin-kit@0.3.2
+
 ## 1.4.3
 
 ### Patch Changes
