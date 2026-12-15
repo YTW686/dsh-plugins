@@ -16,7 +16,7 @@ test("rolling windows are labelled from their duration, not a guessed name", () 
 	assert.equal(windowLabel(undefined, "zh"), "窗口");
 });
 
-test("one vela window normalizes to remaining percentage", () => {
+test("one vela window normalizes remaining and used percentages", () => {
 	const window = normalizeWindow({
 		durationSeconds: 18000,
 		usedCredits: 20000,
@@ -27,6 +27,7 @@ test("one vela window normalizes to remaining percentage", () => {
 	assert.ok(window);
 	assert.equal(window.label, "5 小时");
 	assert.equal(window.percent, 60);
+	assert.equal(window.usedPercent, 40);
 	assert.equal(window.remaining, 30000);
 	assert.equal(typeof window.resetAt, "number");
 	// a window with no denominator cannot be drawn

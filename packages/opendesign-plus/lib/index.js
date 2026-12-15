@@ -1011,15 +1011,15 @@ export function apply(ctx, rawConfig = {}) {
 					if (quota.ok !== true) throw new Error(quota.error ?? "quota request failed");
 					const lines = [zh ? "OpenDesign 订阅用量:" : "OpenDesign plan usage:"];
 					for (const window of quota.windows) {
-						const pct = Math.round(Number(window.percent) || 0);
+						const usedPct = Math.round(Number(window.usedPercent ?? (100 - (Number(window.percent) || 0))) || 0);
 						const reset = typeof window.resetAt === "number" && window.resetAt > 0
 							? (zh
 								? `, ${new Date(window.resetAt).toLocaleString("zh-CN")} 重置`
 								: `, resets ${new Date(window.resetAt).toLocaleString("en-US")}`)
 							: "";
 						lines.push(zh
-							? `  ${window.label || window.id}: 剩余 ${pct}% (${window.remaining}/${window.limit})${reset}`
-							: `  ${window.label || window.id}: ${pct}% left (${window.remaining}/${window.limit})${reset}`);
+							? `  ${window.label || window.id}: 已用 ${usedPct}% (${window.remaining}/${window.limit} 剩余)${reset}`
+							: `  ${window.label || window.id}: ${usedPct}% used (${window.remaining}/${window.limit} left)${reset}`);
 					}
 					if (cards && cards.ok === true) {
 						lines.push(zh ? `  重置卡: ${cards.count} 张` : `  Reset cards: ${cards.count}`);

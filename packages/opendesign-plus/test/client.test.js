@@ -153,7 +153,7 @@ test("the client registers the card slots and the bottom-left sidebar widget", (
 	// The dictionaries are complete in both languages.
 	const { zh, en } = dictionaries["dsh-opendesign-plus"];
 	assert.deepEqual(Object.keys(zh).sort(), Object.keys(en).sort());
-	for (const key of ["sw.title", "sw.refresh", "sw.loading", "sw.remaining", "sw.resetLabel"]) {
+	for (const key of ["sw.title", "sw.refresh", "sw.loading", "sw.usedPct", "usage.usedPct", "usage.left", "sw.resetLabel"]) {
 		assert.equal(typeof zh[key], "string", `zh is missing ${key}`);
 		assert.equal(typeof en[key], "string", `en is missing ${key}`);
 	}
@@ -184,8 +184,9 @@ test("wide mode shows one row per quota window", () => {
 	// shortest window first: the 5-hour row comes before the 7-day row
 	assert.ok(text.indexOf("5 小时") !== -1);
 	assert.ok(text.indexOf("5 小时") < text.indexOf("7 天"));
-	assert.match(text, /60%/);
-	assert.match(text, /90%/);
+	assert.match(text, /已用 40%/);
+	assert.match(text, /已用 10%/);
+	assert.doesNotMatch(text, /剩余 \d+%/);
 	// the local ledger headings/path/“no calls yet” lines are gone
 	assert.doesNotMatch(text, /近 30 天|账本|调用记录|tokens/);
 	// the 5-hour row carries a reset countdown, the 7-day row has none
@@ -220,14 +221,14 @@ test("a failed quota read is surfaced without a ledger line", () => {
 	assert.doesNotMatch(text, /近 30 天|账本/);
 });
 
-test("the collapsed rail renders a single badge: worst remaining percent, or OD", () => {
-	// quota available: the 5-hour window at 60% is worse than the 7-day at 90%
+test("the collapsed rail renders a single badge: highest used percent, or OD", () => {
+	// quota available: the 5-hour window is 40% used (60% remaining), the 7-day 10% used
 	let react = makeReact({ 0: SAMPLE_USAGE });
 	let mounted = mount(react);
 	let SidebarUsage = mounted.registrations.find((entry) => entry.options.name === "sidebar.footer.action").component;
 	let tree = react.render(SidebarUsage, { wide: false, t: translator(mounted.dictionaries) });
 	assert.equal(tree.props.className, "odsw-rail");
-	assert.equal(textOf(tree), "60%");
+	assert.equal(textOf(tree), "40%");
 	assert.match(String(tree.props.title), /5 小时/);
 	// no quota: a neutral placeholder, not token counts or "0%"
 	react = makeReact({ 0: { ok: true, source: "account", quota: null } });
@@ -235,6 +236,37 @@ test("the collapsed rail renders a single badge: worst remaining percent, or OD"
 	SidebarUsage = mounted.registrations.find((entry) => entry.options.name === "sidebar.footer.action").component;
 	tree = react.render(SidebarUsage, { wide: false, t: translator(mounted.dictionaries) });
 	assert.equal(textOf(tree), "OD");
+});
+
+test("OpenDesign quota bars use the shared used-percent convention and warn thresholds", () => {
+	const usage = {
+		ok: true,
+		source: "account",
+		quota: {
+			ok: true,
+			source: "account",
+			windows: [
+				{ id: "18000", label: "5 小时", used: 950, limit: 1000, remaining: 50, percent: 5, resetAt: null, durationSeconds: 18000, usedPercent: 95 },
+				{ id: "604800", label: "7 天", used: 800, limit: 1000, remaining: 200, percent: 20, resetAt: null, durationSeconds: 604800, usedPercent: 80 }
+			],
+			plan: { id: "go", name: "Go", status: "active", currentPeriodEnd: null, daysLeft: null },
+			asOf: Date.now(),
+			error: null
+		}
+	};
+	const react = makeReact({ 0: usage });
+	const { registrations, dictionaries } = mount(react);
+	const SidebarUsage = registrations.find((entry) => entry.options.name === "sidebar.footer.action").component;
+	const wide = react.render(SidebarUsage, { wide: true, t: translator(dictionaries) });
+	const text = textOf(wide);
+	assert.match(text, /已用 95%/);
+	assert.match(text, /已用 80%/);
+	const fills = findAll(wide, "span").filter((node) => typeof node.props?.className === "string" && node.props.className.startsWith("odsw-fill"));
+	assert.deepEqual(fills.map((node) => node.props.className), ["odsw-fill crit", "odsw-fill warn"]);
+	assert.deepEqual(fills.map((node) => node.props.style.width), ["95%", "80%"]);
+	const rail = react.render(SidebarUsage, { wide: false, t: translator(dictionaries) });
+	assert.equal(textOf(rail), "95%");
+	assert.equal(rail.props.className, "odsw-rail crit");
 });
 
 test("the sidebar shows reset cards: count, nearest expiry, and a Use button", () => {
@@ -421,7 +453,8 @@ test("the unified card renders quota details and two-line model rows", () => {
 	const text = textOf(tree);
 	assert.match(text, /1 个模型已启用/);
 	assert.match(text, /当前仅提供所选模型/);
-	assert.match(text, /剩余 40% · 60 \/ 100 积分/);
+	assert.match(text, /已用 60%/);
+	assert.match(text, /剩余 60 \/ 100 积分/);
 	const rows = findAll(tree, "label").filter((node) => node.props?.className === "odp-cand");
 	assert.equal(rows.length, 2);
 	const firstRow = textOf(rows[0]);

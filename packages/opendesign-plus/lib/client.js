@@ -133,7 +133,8 @@ window.__ModuleLoader__.load({
 			"login.failed": "登录失败：{msg}",
 			"login.email": "（{email}）",
 			"usage.quotaFailed": "额度读取失败：{msg}",
-			"usage.remaining": "剩余 {pct}% · {remaining} / {limit} 积分",
+			"usage.usedPct": "已用 {pct}%",
+			"usage.left": "剩余 {remaining} / {limit} 积分",
 			"usage.resetAt": "{date} 重置",
 			"usage.plan": "套餐：{name}",
 			"usage.planDays": "套餐：{name} · {days} 天后续费",
@@ -145,7 +146,7 @@ window.__ModuleLoader__.load({
 			"sw.quotaFailed": "额度：{msg}",
 			"sw.resets": "{time} 后重置",
 			"sw.lessThanMin": "<1分钟",
-			"sw.remaining": "剩余 {pct}%",
+			"sw.usedPct": "已用 {pct}%",
 			"sw.rail": "OpenDesign 用量",
 			"sw.resetLabel": "重置卡",
 			"sw.resetCount": "{count} 张",
@@ -270,7 +271,8 @@ window.__ModuleLoader__.load({
 			"login.failed": "Sign-in failed: {msg}",
 			"login.email": " ({email})",
 			"usage.quotaFailed": "Quota read failed: {msg}",
-			"usage.remaining": "{pct}% left · {remaining} / {limit} credits",
+			"usage.usedPct": "{pct}% used",
+			"usage.left": "{remaining} / {limit} credits left",
 			"usage.resetAt": "resets {date}",
 			"usage.plan": "Plan: {name}",
 			"usage.planDays": "Plan: {name} · renews in {days} days",
@@ -282,7 +284,7 @@ window.__ModuleLoader__.load({
 			"sw.quotaFailed": "Quota: {msg}",
 			"sw.resets": "resets in {time}",
 			"sw.lessThanMin": "<1m",
-			"sw.remaining": "{pct}% left",
+			"sw.usedPct": "{pct}% used",
 			"sw.rail": "OpenDesign usage",
 			"sw.resetLabel": "Reset cards",
 			"sw.resetCount": "{count}",
@@ -511,6 +513,18 @@ window.__ModuleLoader__.load({
 			if (days > 0) return hours > 0 ? days + "d " + hours + "h" : days + "d";
 			if (hours > 0) return mins > 0 ? hours + "h " + mins + "m" : hours + "h";
 			return mins + "m";
+		}
+
+		/** Used percentage for quota bars: accepts host `usedPercent` or derives it from legacy remaining `percent`. */
+		function usedPercentOf(window) {
+			if (window === null || typeof window !== "object") return 0;
+			const direct = Number(window.usedPercent);
+			const value = Number.isFinite(direct) && window.usedPercent !== undefined && window.usedPercent !== null
+				? direct
+				: Number.isFinite(Number(window.percent)) && window.percent !== undefined && window.percent !== null
+					? 100 - Number(window.percent)
+					: 0;
+			return Math.max(0, Math.min(100, value));
 		}
 
 		function Card(props) {
@@ -1077,17 +1091,21 @@ window.__ModuleLoader__.load({
 							? interpolate(t("usage.plan"), { name: quota.plan.name })
 							: interpolate(t("usage.planDays"), { name: quota.plan.name, days: quota.plan.daysLeft }))
 						: null,
-					...quota.windows.map((window) => h("div", { key: "w-" + window.id, className: "odp-window" }, [
-						h("div", { key: "head", className: "odp-window-head" }, [
-							h("span", { key: "label" }, window.label),
-							h("span", { key: "pct" }, Math.round(window.percent) + "%")
-						]),
-						h("div", { key: "bar", className: "odp-bar", role: "progressbar", "aria-label": window.label, "aria-valuenow": Math.round(window.percent), "aria-valuemin": 0, "aria-valuemax": 100 }, h("span", { style: { width: Math.max(0, Math.min(100, window.percent)) + "%" } })),
-						h("div", { key: "detail", className: "odp-hint" }, [
-							interpolate(t("usage.remaining"), { pct: Math.round(window.percent), remaining: fmtNumber(window.remaining), limit: fmtNumber(window.limit) }),
-							window.resetAt !== null && window.resetAt !== undefined ? " · " + interpolate(t("usage.resetAt"), { date: fmtDate(window.resetAt) }) : ""
-						].join(""))
-					])),
+					...quota.windows.map((window) => {
+						const used = usedPercentOf(window);
+						const usedRounded = Math.round(used);
+						return h("div", { key: "w-" + window.id, className: "odp-window" }, [
+							h("div", { key: "head", className: "odp-window-head" }, [
+								h("span", { key: "label" }, window.label),
+								h("span", { key: "pct" }, interpolate(t("usage.usedPct"), { pct: usedRounded }))
+							]),
+							h("div", { key: "bar", className: "odp-bar", role: "progressbar", "aria-label": window.label, "aria-valuenow": usedRounded, "aria-valuemin": 0, "aria-valuemax": 100 }, h("span", { style: { width: used + "%" } })),
+							h("div", { key: "detail", className: "odp-hint" }, [
+								interpolate(t("usage.left"), { remaining: fmtNumber(window.remaining), limit: fmtNumber(window.limit) }),
+								window.resetAt !== null && window.resetAt !== undefined ? " · " + interpolate(t("usage.resetAt"), { date: fmtDate(window.resetAt) }) : ""
+							].join(""))
+						]);
+					}),
 					h("div", { key: "asof", className: "odp-hint" }, interpolate(t("usage.asOf"), { date: fmtDate(quota.asOf) }))
 				]);
 			};
@@ -1510,25 +1528,25 @@ window.__ModuleLoader__.load({
 				let tip = t("sw.rail");
 				let cls = "odsw-rail";
 				if (windows.length > 0) {
-					const worst = windows.reduce((min, window) => Math.min(min, Number(window.percent) || 0), 100);
-					badge = Math.round(worst) + "%";
-					tip += " · " + windows.map((window) => (window.label || window.id) + " " + interpolate(t("sw.remaining"), { pct: Math.round(Number(window.percent) || 0) })).join(" · ");
-					if (worst <= 5) cls += " crit";
-					else if (worst <= 25) cls += " warn";
+					const highestUsed = windows.reduce((max, window) => Math.max(max, usedPercentOf(window)), 0);
+					badge = Math.round(highestUsed) + "%";
+					tip += " · " + windows.map((window) => (window.label || window.id) + " " + interpolate(t("sw.usedPct"), { pct: Math.round(usedPercentOf(window)) })).join(" · ");
+					if (highestUsed >= 90) cls += " crit";
+					else if (highestUsed >= 70) cls += " warn";
 				}
 				return h("div", { className: cls, title: tip, "aria-label": tip }, badge);
 			}
 
 			const rows = [];
 			for (const window of windows) {
-				const pct = Math.max(0, Math.min(100, Number(window.percent) || 0));
+				const pct = usedPercentOf(window);
 				const pctRounded = Math.round(pct);
-				const fill = pct <= 5 ? "odsw-fill crit" : pct <= 25 ? "odsw-fill warn" : "odsw-fill";
+				const fill = pct >= 90 ? "odsw-fill crit" : pct >= 70 ? "odsw-fill warn" : "odsw-fill";
 				const winLabel = window.label || window.id;
 				rows.push(h("div", { key: "w-" + window.id, className: "odsw-row" }, [
 					h("div", { key: "label", className: "odsw-row-label" }, [
 						h("span", { key: "name" }, winLabel),
-						h("b", { key: "pct" }, interpolate(t("sw.remaining"), { pct: pctRounded }))
+						h("b", { key: "pct" }, interpolate(t("sw.usedPct"), { pct: pctRounded }))
 					]),
 					h("div", { key: "barline", className: "odsw-barline" }, [
 						h("div", {

@@ -102,6 +102,10 @@ export function normalizeWindow(raw, index = 0, locale = "zh") {
 		limit,
 		remaining,
 		percent,
+		// Remaining percentage is the upstream shape; `usedPercent` is the
+		// cross-plugin display convention (same "used %" as Command Code and
+		// OpenCode GO), shown as a filling progress bar.
+		usedPercent: 100 - percent,
 		resetAt: timestamp(source.resetsAt) ?? timestamp(source.resetAt),
 		durationSeconds: duration ?? null
 	};

@@ -252,7 +252,7 @@ test("logout route, force-refresh models-info, and chat commands", async () => {
 
 		const usageResult = await commands.get("opendesign-plus-usage").handler();
 		assert.equal(usageResult.kind, "success");
-		assert.match(usageResult.text, /90% left/);
+		assert.match(usageResult.text, /10% used/);
 
 		// With the switch on, the card's usage route reads the account quota.
 		const onlineUsage = stubResponse();
