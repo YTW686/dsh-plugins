@@ -1,5 +1,11 @@
 # dsh-opendesign-plus
 
+## 0.4.6
+
+### Patch Changes
+
+- 255b8c0: Fix account sign-in cards staying logged out after browser approval until the page is reopened. Bootstrap/login requests now carry sequence guards so slow initial responses cannot overwrite newer pending or approved state; approval polling uses a single-flight rescheduling loop with visibility/focus wake-ups for background-throttled windows, and refreshes account config, models, and usage immediately.
+
 ## 0.4.5
 
 ### Patch Changes

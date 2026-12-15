@@ -1,6 +1,6 @@
 {
   "name": "dsh-commandcode-plus",
-  "version": "0.3.4",
+  "version": "0.3.5",
   "description": "DSH standalone Command Code LLM route with Command Code Studio browser sign-in, Provider + Alpha channels, per-model wire protocols, and sidebar quota tracking",
   "icon": "assets/commandcode-plus.svg",
   "type": "module",

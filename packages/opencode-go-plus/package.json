@@ -1,6 +1,6 @@
 {
   "name": "dsh-opencode-go-plus",
-  "version": "1.4.4",
+  "version": "1.4.5",
   "description": "DSH standalone OpenCode GO LLM route with browser OAuth sign-in, per-model wire protocols, duplicate-route cleanup, and sidebar quota tracking",
   "icon": "assets/opencode-go-plus.svg",
   "type": "module",
