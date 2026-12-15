@@ -30,9 +30,10 @@ test("config validates channel, alphaVersion and showUsage", () => {
 	assert.throws(() => Config({ showUsage: "no" }), /expected boolean/);
 	// the settings scanner reads this descriptor: both new keys must be there
 	const descriptor = Config.toJSON();
-	assert.equal(descriptor.refs[12].meta.default, DEFAULTS.channel);
-	assert.equal(descriptor.refs[13].meta.default, DEFAULTS.alphaVersion);
-	assert.equal(descriptor.refs[14].meta.default, DEFAULTS.showUsage);
+	const dict = descriptor.refs[descriptor.uid].dict;
+	assert.equal(descriptor.refs[dict.channel].meta.default, DEFAULTS.channel);
+	assert.equal(descriptor.refs[dict.alphaVersion].meta.default, DEFAULTS.alphaVersion);
+	assert.equal(descriptor.refs[dict.showUsage].meta.default, DEFAULTS.showUsage);
 });
 
 // ── catalog ───────────────────────────────────────────────────────────────

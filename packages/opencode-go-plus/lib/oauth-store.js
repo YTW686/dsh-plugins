@@ -14,7 +14,7 @@
  * @module dsh-opencode-go-plus/oauth-store
  */
 
-import { credentialRef } from "./dsh-compat.js";
+import { credentialRef } from "@yumusb/dsh-plugin-kit/compat";
 import { OAUTH_RECORD_KEY, OAUTH_SESSION_REF, normalizeOAuthSession, refreshOAuthTokens } from "./auth.js";
 
 /**

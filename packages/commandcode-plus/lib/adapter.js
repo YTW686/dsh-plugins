@@ -23,12 +23,12 @@
 import {
 	LlmAdapter,
 	LlmError,
-	ReasoningEffortId,
 	assertUsableApiKey,
 	attributionHeaders
-} from "./dsh-compat.js";
+} from "@yumusb/dsh-plugin-kit/compat";
 import {
-	effortLabel,
+	buildResolvedModelInfo,
+	buildRetryPolicy,
 	imageRequestTarget as requestImageTarget,
 	messageHasImages,
 	prepareImages,
@@ -46,14 +46,10 @@ export class CommandCodeAdapter extends LlmAdapter {
 	 * @param {() => import("./types.js").ResolvedSettings} dependencies.options - settings snapshot thunk.
 	 * @param {(refName: string) => Promise<string>} dependencies.resolveApiKey
 	 * @param {() => unknown} [dependencies.resolveAttachments]
-	 * @param {import("@deepseek-ai/dsh-llm").ImageAttachmentAccessResolver} [dependencies.resolveImageAccess]
-	 * @param {() => Map<string, import("./modelsdev.js").ExternalEntry>} [dependencies.metadata] -
-	 *   the merged catalog (gateway list over `models.dev`) — the only metadata source.
-	 * @param {() => readon ly string[]} [dependencies.liveIds] - ids the gateway currently lists.
 	 */
-	constructor({ options, resolveApiKey, resolveAttachments, resolveImageAccess, metadata, liveIds, loadMetadata, locale }) {
+	constructor({ options, resolveApiKey, resolveAttachments, metadata, liveIds, loadMetadata, locale }) {
 		super();
-		this.dependencies = { options, resolveApiKey, resolveAttachments, resolveImageAccess, metadata, liveIds, loadMetadata, locale };
+		this.dependencies = { options, resolveApiKey, resolveAttachments, metadata, liveIds, loadMetadata, locale };
 	}
 
 	/** The active UI language for displayed labels ("zh" | "en"). */
@@ -109,19 +105,7 @@ export class CommandCodeAdapter extends LlmAdapter {
 
 	/** @override */
 	providerRetryPolicy() {
-		// The gateway TLS and upstream pool are flaky, so the transient set is
-		// wider than the harness default and the count comes from `retries`.
-		// The runtime captures this once per registration, so a change to
-		// `retries` has to re-register — the host does that in `onChange`.
-		const retries = this.dependencies.options().retries;
-		return {
-			mode: "normal",
-			maxRetries: Number.isInteger(retries) && retries >= 0 ? retries : 3,
-			retryableCodes: ["EMPTY_RESPONSE", "RATE_LIMIT", "SERVER", "TIMEOUT", "TRANSPORT", "PROVIDER_ERROR", "STREAM_CLOSED", "ABORTED"],
-			initialDelayMs: 800,
-			maxDelayMs: 15000,
-			jitterRatio: 0.1
-		};
+		return buildRetryPolicy(this.dependencies.options().retries, ["STREAM_CLOSED", "ABORTED"]);
 	}
 
 	/**
@@ -167,31 +151,7 @@ export class CommandCodeAdapter extends LlmAdapter {
 		const entry = config.models.find((candidate) => candidate.id === model) ?? { id: model };
 		const locale = this.uiLocale();
 		const resolved = await this.resolvedEntry(model, entry, locale);
-		const reasoning = resolved.reasoning === true && Array.isArray(resolved.efforts) && resolved.efforts.length > 0
-			? {
-				efforts: ["off", ...resolved.efforts].map((id) => ({
-					id: /** @type {any} */ (ReasoningEffortId(id)),
-					name: effortLabel(id, locale)
-				})),
-				...(resolved.efforts.includes("high") || resolved.efforts.includes("max")
-					? { defaultEffort: /** @type {any} */ (ReasoningEffortId(resolved.efforts.includes("high") ? "high" : "max")) }
-					: {})
-			}
-			: undefined;
-		return {
-			provider,
-			id: model,
-			name: resolved.name ?? model,
-			context: {
-				contextWindow: resolved.contextWindow ?? config.defaultContextWindow
-			},
-			// the REQUEST cap (not the model's capability): the harness materializes
-			// this when a caller names none, so reporting the 384k capability here
-			// would ask every request for 384k output tokens
-			defaultMaxTokens: requestOutputCap(resolved, config),
-			...(reasoning !== undefined ? { reasoning } : {}),
-			...(Array.isArray(resolved.input) ? { inputModalities: /** @type {any} */ (resolved.input) } : {})
-		};
+		return buildResolvedModelInfo({ provider, id: model, resolved, config, locale });
 	}
 
 	/** @override Bind one settings generation for both metadata and dispatch. */

@@ -1,7 +1,7 @@
 {
   "name": "dsh-commandcode-plus",
   "version": "0.1.4",
-  "description": "DSH plugin: standalone Command Code LlmAdapter — owns its route outright (per-model wire protocol derived from supported_endpoints: Anthropic Messages, OpenAI chat completions or responses), speaks both the documented Provider API and the experimental alpha CLI transport, reads the live catalog + models.dev instead of a built-in snapshot, and never touches llm-pi-ai",
+  "description": "DSH standalone Command Code LLM route with Command Code Studio browser sign-in, Provider + Alpha channels, per-model wire protocols, and sidebar quota tracking",
   "icon": "assets/commandcode-plus.svg",
   "type": "module",
   "main": "lib/index.js",
@@ -15,7 +15,10 @@
     "assets/*.svg",
     "locale/*.json",
     "lib",
-    "cordis.patch.yml"
+    "cordis.patch.yml",
+    "README.md",
+    "README.zh.md",
+    "LICENSE"
   ],
   "scripts": {
     "test": "node --test"
@@ -44,6 +47,10 @@
     "@deepseek-ai/dsh-llm": ">=0.1.0-rc.8 <0.4.0-0"
   },
   "license": "MIT",
+  "homepage": "https://github.com/yumusb/dsh-plugins/tree/main/packages/commandcode-plus#readme",
+  "bugs": {
+    "url": "https://github.com/yumusb/dsh-plugins/issues"
+  },
   "repository": {
     "type": "git",
     "url": "https://github.com/yumusb/dsh-plugins.git",

@@ -1,77 +1,66 @@
 # dsh-opendesign-plus
 
-English | [中文](README.zh.md) · [![npm](https://img.shields.io/npm/v/dsh-opendesign-plus)](https://www.npmjs.com/package/dsh-opendesign-plus)
+English | [中文](https://github.com/yumusb/dsh-plugins/blob/main/packages/opendesign-plus/README.zh.md) · [![npm](https://img.shields.io/npm/v/dsh-opendesign-plus)](https://www.npmjs.com/package/dsh-opendesign-plus)
 
-A standalone OpenDesign (Go subscription) LLM provider for DSH with one-click browser sign-in, a live gateway model catalog, per-model wire protocols, and sidebar quota & reset-card tracking.
+A standalone **OpenDesign** (Go subscription) LLM provider plugin for **DeepSeek Harness (DSH)** with one-click browser device sign-in, a live gateway model catalog, per-model wire protocols, and sidebar quota & reset-card tracking.
 
 > Unofficial community plugin. Not affiliated with or endorsed by OpenDesign.
 
 <a href="https://404.do/opendesign">
-  <img src="assets/banner-en.svg" alt="OpenDesign: up to $220 in credits for $10/month, plus 1 bonus reset card via my referral link" width="100%" />
+  <img src="https://raw.githubusercontent.com/yumusb/dsh-plugins/main/packages/opendesign-plus/assets/banner-en.svg" alt="OpenDesign: up to $220 in credits for $10/month, plus 1 bonus reset card via my referral link" width="100%" />
 </a>
 
 ## Features
 
-- **Standalone route**: Registers `opendesign-plus` (**OpenDesign Plus**) without modifying `llm-pi-ai`.
-- **One-click account sign-in**: Authenticates via OpenDesign browser authorization — no manual API keys or env vars required.
-- **Live catalog & three wire protocols**: Fetches models, context limits, and modalities directly from the gateway; supports Chat Completions (default), Responses, and Anthropic Messages per model.
-- **Quota & reset cards**: Displays subscription quota windows in the bottom-left sidebar and plugin card, with one-click reset card redemption.
+- **Standalone `opendesign-plus` route**: Registers **OpenDesign Plus** in the model picker without modifying `llm-pi-ai`.
+- **Browser device sign-in & sign-out**: Authenticates via OpenDesign device authorization, stores both control and runtime keys in DSH credentials, and supports one-click **Sign out** revocation cleanup.
+- **Live catalog & three wire protocols**: Fetches models, context limits, modalities, and pricing tiers directly; supports Chat Completions (default), Responses, and Anthropic Messages per model.
+- **Sidebar quota & reset cards**: Displays rolling credit windows (`5 hours` / `7 days`) in both expanded mode and collapsed rail, lets you spend a reset card inline with confirmation, and stays synced with the settings card switch.
+- **Chat commands**: Includes `/opendesign-plus-usage` and `/opendesign-plus-refresh`.
 
 ## Installation
 
-Requires DSH `0.1.0-rc.8` – `0.3.x`.
-
-### Install from npm (recommended)
-
-- **DSH Desktop / Web UI**: Open **Settings → Plugins → Add plugin** and enter the npm package name `dsh-opendesign-plus`.
-- **DSH CLI**:
+Requires DSH `0.1.0-rc.8` – `0.3.x` and Node.js ≥ 22.19.0.
 
 ```bash
-# Desktop
+# DSH CLI (Desktop or Web)
 dsh plugin --profile desktop add dsh-opendesign-plus
-
-# Web
 dsh plugin --profile web add dsh-opendesign-plus
-```
 
-- **npm CLI (custom DSH setups)**:
-
-```bash
+# Or npm CLI (custom DSH setups)
 npm install dsh-opendesign-plus
 ```
 
-### Install from GitHub
-
-```bash
-dsh plugin --profile desktop add github:yumusb/dsh-opendesign-plus
-```
-
-> Restart DSH after installation for the plugin to take effect.
+Restart DSH after installation so the plugin bundle and sidebar widget load.
 
 ## Quick Start
 
-1. Open the plugin card, click **Sign in to OpenDesign**, and approve the request in your browser.
-2. Once signed in, click **Fetch / refresh models**.
-3. Tick the models you want and click **Apply selected**.
-4. Pick models under **OpenDesign Plus** in the model selector; your account quota windows and reset cards appear in the bottom-left sidebar.
+1. Open **Settings → Plugins → OpenDesign Plus**, click **Sign in to OpenDesign**, copy/verify the device code, and approve it in your browser.
+2. Once signed in, the card loads available chat models automatically (press **Refresh list** anytime for a non-destructive refresh).
+3. Filter or pick the models you want and click **Enable selected**.
+4. Pick models under **OpenDesign Plus** in chat; monitor your quota windows and reset cards in the bottom-left sidebar or via `/opendesign-plus-usage`.
 
 ## Configuration
 
-Day-to-day usage only requires signing in and selecting models. If needed, you can adjust options in **Settings → Plugins → OpenDesign Plus** or under the `dsh-opendesign-plus` namespace in `~/.dsh/settings.yaml`:
+Adjustable from **Settings → Plugins → OpenDesign Plus** or `~/.dsh/settings.yaml` (`dsh-opendesign-plus`):
 
 | Field | Default | Purpose |
-|---|---|---|
-| `providerRoute` | `opendesign-plus` | Route key in the model picker |
-| `defaultApi` | `openai-completions` | Default wire protocol for models without an explicit override |
-| `modelSource` | `catalog` | `catalog` exposes all supported models; `selected` exposes only ticked models |
-| `showUsage` | `true` | Show or hide the usage section inside the plugin settings card (sidebar stays active) |
+| --- | --- | --- |
+| `providerRoute` | `opendesign-plus` | Route key in the DSH model picker |
+| `baseURL` | `https://amr-link.open-design.ai/v1` | OpenDesign gateway base URL |
+| `defaultApi` | `openai-completions` | Default wire protocol (`openai-completions`, `openai-responses`, `anthropic-messages`) |
+| `modelSource` | `catalog` | `catalog` serves all available chat models; `selected` serves only enabled `models` |
+| `showUsage` | `true` | Toggle the sidebar quota widget and card usage panel (disabling pauses background polling) |
+
+## DSH compatibility
+
+Supports DSH `>=0.1.0-rc.8 <0.4.0-0` on Node.js ≥ 22.19.0 (both legacy Settings and Loader Config / React 19), powered by [`@yumusb/dsh-plugin-kit`](https://www.npmjs.com/package/@yumusb/dsh-plugin-kit).
 
 ## Notes
 
 - Chat route only: image, video, and audio models in the catalog are excluded from the chat picker.
 - Images are forwarded only to models declaring `image` input support, scaled to 2048px long edge / 2 MiB per image and capped at 20 MiB encoded per request.
-- Quota credits are shared across your workspace.
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+[MIT](https://github.com/yumusb/dsh-plugins/blob/main/packages/opendesign-plus/LICENSE)

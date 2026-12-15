@@ -1,7 +1,7 @@
 {
   "name": "dsh-opendesign-plus",
   "version": "0.2.7",
-  "description": "DSH plugin: standalone OpenDesign LLM route — live model catalog, per-model wire protocol (Chat Completions / Responses / Anthropic Messages), OpenDesign account device sign-in with control-key quota windows and reset cards in the sidebar; never touches llm-pi-ai",
+  "description": "DSH standalone OpenDesign LLM route with live model catalog, three wire protocols, browser device sign-in, and sidebar quota & reset cards",
   "icon": "assets/opendesign-plus.svg",
   "type": "module",
   "main": "lib/index.js",
@@ -46,6 +46,10 @@
     "@deepseek-ai/dsh-llm": ">=0.1.0-rc.8 <0.4.0-0"
   },
   "license": "MIT",
+  "homepage": "https://github.com/yumusb/dsh-plugins/tree/main/packages/opendesign-plus#readme",
+  "bugs": {
+    "url": "https://github.com/yumusb/dsh-plugins/issues"
+  },
   "repository": {
     "type": "git",
     "url": "https://github.com/yumusb/dsh-plugins.git",

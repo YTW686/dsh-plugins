@@ -32,6 +32,8 @@
  * - `POST /dsh-opendesign-plus/login/start`   — begin OpenDesign account device sign-in.
  * - `GET  /dsh-opendesign-plus/login/status`  — sign-in state (code, URL, account).
  * - `POST /dsh-opendesign-plus/login/cancel`  — abandon a pending sign-in.
+ * - `POST /dsh-opendesign-plus/logout`        — clear signed-in credentials.
+ * - Chat commands: `/opendesign-plus-refresh`, `/opendesign-plus-usage`.
  * - Browser card in Settings → Plugins (self-hosted bundle, boot-graph row).
  *
  * Coexistence: while another adapter still owns the same route key, adapter
@@ -39,15 +41,17 @@
  * retries, so flipping over is a config edit.
  */
 
-import { createHash } from "node:crypto";
-import { LlmError, credentialRef } from "./dsh-compat.js";
+import { credentialRef } from "@yumusb/dsh-plugin-kit/compat";
 import {
 	assertMutationRequest,
+	createAdapterRegistrar,
+	createSettingsBinding,
+	jsonResponse,
 	mountClientBundle,
 	readJsonBody,
 	requireCredential as kitRequireCredential,
 	resolveCredential,
-	settingsValue,
+	uiLocale,
 	wireBase
 } from "@yumusb/dsh-plugin-kit/host-helpers";
 import { Config } from "./config-schema.js";
@@ -56,7 +60,6 @@ import {
 	fetchLiveModels,
 	fetchPlans,
 	mergeCatalog,
-	normalizeLocale,
 	resolveEntry,
 	servedEntries
 } from "./catalog.js";
@@ -86,28 +89,15 @@ export const name = "dsh-opendesign-plus";
  * `attachments`, `configEditor` and `fs` stay optional and are reached through
  * `ctx.get`.
  */
-export const inject = ["llm", "settings", "webServer"];
+export const inject = ["llm", "settings", "webServer", "commands"];
 
 /** Settings namespace owned by this plugin. */
 export const namespace = "dsh-opendesign-plus";
 
 const NS = namespace;
 
-/** Checked route-key spelling (also enforced by the config schema). */
-const ROUTE_KEY_RE = /^[a-z0-9][a-z0-9-]*$/;
-
 /** How long a fetched live catalog is served before a card open refetches it. */
 const CATALOG_TTL_MS = 5 * 60 * 1000;
-
-/**
- * The active UI language, read from DSH's own `locale` settings namespace.
- * Absent or unknown falls back to `zh`, matching the rest of the harness.
- * @param {import("@deepseek-ai/cordis").Context} ctx
- * @returns {"zh"|"en"}
- */
-function uiLocale(ctx) {
-	return normalizeLocale(settingsValue(ctx, "locale")?.preference);
-}
 
 /**
  * @param {import("@deepseek-ai/cordis").Context} ctx
@@ -123,31 +113,7 @@ function requireCredential(ctx, refName) {
  * @param {Record<string, unknown>} rawConfig - loader entry config.
  */
 export function apply(ctx, rawConfig = {}) {
-	// ── settings section ──────────────────────────────────────────────────
-	// DSH 0.1.0 / 0.1.1 exposes Settings scopes directly. 0.1.2 through 0.1.6
-	// adds installSection(), while 0.1.7 switches to Loader Config.
-	const legacySettings = typeof ctx.settings.register === "function"
-		&& typeof ctx.settings.get === "function";
-	const legacySectionInstaller = legacySettings
-		&& typeof ctx.settings.installSection === "function";
-	let directConfig = rawConfig;
-	let current = () => directConfig;
-	let lastRaw = /** @type {unknown} */ (undefined);
-	let memoized = /** @type {ReturnType<typeof Config>|undefined} */ (undefined);
-	/** Drop the memoized generation (called on every source attach/change). */
-	const invalidate = () => {
-		lastRaw = undefined;
-		memoized = undefined;
-	};
-	const resolved = () => {
-		const raw = current();
-		if (raw === lastRaw && memoized !== undefined) return memoized;
-		const next = /** @type {ReturnType<typeof Config>} */ (Config(raw));
-		lastRaw = raw;
-		memoized = next;
-		return next;
-	};
-	resolved();
+	const { resolved, attach, updateOwnConfig } = createSettingsBinding(ctx, { ns: NS, Config, rawConfig });
 
 	// ── live metadata (authenticated gateway list + public pricing catalog) ──
 	/** @type {Map<string, Record<string, any>>} */
@@ -178,7 +144,7 @@ export function apply(ctx, rawConfig = {}) {
 			try {
 				const key = await resolveCredential(ctx, config.apiKeyEnv);
 				if (key === undefined) {
-					liveError = `no credential ${config.apiKeyEnv} is stored yet — save an API key on this card`;
+					liveError = `no credential ${config.apiKeyEnv} is stored yet — sign in with an OpenDesign account on this card`;
 					liveIds = [];
 					mediaIds = [];
 					catalogBase = config.baseURL;
@@ -237,163 +203,20 @@ export function apply(ctx, rawConfig = {}) {
 		locale: () => uiLocale(ctx)
 	});
 
-	// ── adapter registration (conflict-tolerant; retry on route collision) ─
-	/** @type {import("@deepseek-ai/dsh-llm").AdapterRegistrationHandle|null} */
-	let registration = null;
-	/** @type {string|null} */
-	let registeredRoute = /** @type {string|null} */ (null);
-	/** The `retries` value the current registration captured, for change detection. */
-	let registeredRetries = resolved().retries;
-	/** @type {ReturnType<typeof setInterval>|undefined} */
-	let retryTimer;
-	const stopRetry = () => {
-		if (retryTimer !== undefined) {
-			clearInterval(retryTimer);
-			retryTimer = undefined;
-		}
-	};
-	function tryRegister() {
-		const route = resolved().providerRoute;
-		if (!ROUTE_KEY_RE.test(route)) return;
-		if (route === registeredRoute) return;
-		if (registration === null) {
-			try {
-				registration = ctx.llm.registerAdapter([route], adapter);
-			} catch (error) {
-				if (/** @type {any} */ (error)?.code !== "DUPLICATE_ADAPTER") throw error;
-				if (retryTimer === undefined) {
-					ctx.logger.warn(`dsh-opendesign-plus: route "${route}" is currently owned by another adapter (llm-pi-ai?) — clear that route's configuration and restart dsh web; both routes work in parallel meanwhile; retrying every 30 s`);
-					retryTimer = setInterval(function retry() {
-						try {
-							tryRegister();
-						} catch {
-							// keep retrying; the warn above explains the state
-						}
-					}, 30000);
-					retryTimer.unref?.();
-				}
-				return;
-			}
-		} else {
-			try {
-				registration.replace([route]);
-			} catch (error) {
-				ctx.logger.error(`dsh-opendesign-plus: keeping routes "${registeredRoute}" after a refused replace (${/** @type {any} */ (error)?.message ?? String(error)})`);
-				return;
-			}
-		}
-		registeredRoute = route;
-		stopRetry();
-	}
-	tryRegister();
-
-	// ── settings compatibility ─────────────────────────────────────────────
-	// Old DSH owns a separate Settings section; new DSH owns Loader Config.
-	const onConfigChange = () => {
-		// re-judge every memoized resolution, as the old seam requires: a source
-		// that mutates in place keeps its identity, so caching by reference alone
-		// would serve stale configuration
-		invalidate();
-		try {
-			// Switching gateways changes which models exist: reload the catalog
-			// instead of serving the previous gateway's list until the user presses
-			// "refresh" or restarts DSH.
+	const { onConfigChange } = createAdapterRegistrar(ctx, {
+		ns: NS,
+		resolved,
+		adapter,
+		onAfterChange() {
 			const nextBaseURL = resolved().baseURL;
 			if (nextBaseURL !== catalogBase) {
 				void refreshCatalog({ force: true });
 			}
-			tryRegister();
-			// The runtime captures the retry policy at registration, so a live
-			// change to `retries` only takes effect through a replace.
-			if (registration !== null && registeredRetries !== resolved().retries) {
-				registration.replace([resolved().providerRoute]);
-				registeredRetries = resolved().retries;
-			}
-		} catch (error) {
-			ctx.logger.error("dsh-opendesign-plus: adapter registration failed");
-			ctx.logger.error(/** @type {Error} */ (error));
 		}
-	};
-	const hooks = /** @type {any} */ ({
-		setSource: (source) => {
-			current = source;
-			invalidate();
-		},
-		onChange: onConfigChange
 	});
-	if (legacySectionInstaller) {
-		// DSH <= 0.1.6: Settings owns the user layer and pushes live snapshots
-		// through installSection().
-		ctx.settings.installSection(ctx, NS, Config, rawConfig, hooks);
-	} else if (legacySettings) {
-		// DSH 0.1.0 / 0.1.1: the same live settings contract predates the
-		// installSection() convenience method. Keep the owner scope as our
-		// source and observe it just as the later helper does.
-		const scope = ctx.settings.register(NS, Config, { base: rawConfig });
-		current = typeof scope?.get === "function"
-			? () => scope.get()
-			: () => ctx.settings.get(NS) ?? rawConfig;
-		invalidate();
-		onConfigChange();
-		if (typeof scope?.watch === "function") {
-			ctx.effect(() => scope.watch(onConfigChange), "dsh-opendesign-plus: legacy settings watcher");
-		}
-	} else {
-		// DSH >= 0.1.7: Loader Config is authoritative. The plugin ships its own
-		// card, so suppress any future schema-generated duplicate page.
-		if (typeof ctx.settings.configure === "function") {
-			ctx.effect(() => ctx.settings.configure({ auto: false }, ctx.fiber), "dsh-opendesign-plus: settings presentation");
-		}
-		onConfigChange();
-	}
-
-	/**
-	 * Persist a patch to this plugin on either settings generation and return
-	 * the configuration that the caller just committed.
-	 *
-	 * Old Settings applies the patch live. New DSH deliberately keeps these
-	 * fields ordinary (so old DSH can still parse them), therefore writes go
-	 * through ConfigEditor and the normal Loader/HMR lifecycle.
-	 * @param {Record<string, unknown>} patch
-	 */
-	const updateOwnConfig = async (patch) => {
-		if (legacySettings) {
-			await ctx.settings.update(NS, patch);
-			return resolved();
-		}
-
-		const entry = ctx.fiber?.entry;
-		const editor = ctx.get("configEditor");
-		if (entry !== undefined && typeof editor?.edit === "function") {
-			/** @type {Record<string, unknown>|undefined} */
-			let written;
-			await editor.edit(entry, (raw) => {
-				const base = raw !== null && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
-				written = { ...base, ...structuredClone(patch) };
-				// Match ConfigEditor's eventual validation here so the returned
-				// snapshot can never claim a value the Loader would reject.
-				Config(written);
-				return written;
-			});
-			return Config(written ?? { ...resolved(), ...patch });
-		}
-
-		// Transitional host fallback: a settings implementation may have removed
-		// installSection while still accepting direct namespace updates.
-		if (typeof ctx.settings.update === "function") {
-			const ns = ctx.fiber?.entry?.options?.id ?? NS;
-			await ctx.settings.update(ns, patch);
-			return Config(settingsValue(ctx, ns) ?? { ...resolved(), ...patch });
-		}
-		throw new Error("DSH has no writable configuration service for this plugin");
-	};
+	attach(onConfigChange);
 
 	// ── web routes ─────────────────────────────────────────────────────────
-	/** @param {import("http").ServerResponse} res */
-	const jsonResponse = (res) => {
-		res.setHeader("content-type", "application/json; charset=utf-8");
-		res.setHeader("cache-control", "no-store");
-	};
 
 	/**
 	 * The card's display fields for one model, from the catalog where possible.
@@ -420,11 +243,12 @@ export function apply(ctx, rawConfig = {}) {
 	ctx.effect(() => ctx.webServer.register({
 		kind: "exact",
 		path: "/dsh-opendesign-plus/models-info",
-		handler: async (_req, res) => {
+		handler: async (req, res) => {
 			jsonResponse(res);
 			try {
 				const config = resolved();
-				await refreshCatalog();
+				const url = new URL(String(req.url ?? "/"), "http://127.0.0.1");
+				await refreshCatalog({ force: url.searchParams.get("force") === "1" });
 				const locale = uiLocale(ctx);
 				const served = servedEntries(config.models, config.modelSource, liveIds);
 				const configuredById = new Map(config.models.map((entry) => [entry.id, /** @type {Record<string, unknown>} */ (entry)]));
@@ -588,6 +412,7 @@ export function apply(ctx, rawConfig = {}) {
 				if (typeof body.showUsage === "boolean") patch.showUsage = body.showUsage;
 				if (typeof body.workspaceId === "string") patch.workspaceId = body.workspaceId.trim();
 				const next = Object.keys(patch).length > 0 ? await updateOwnConfig(patch) : config;
+				if (typeof patch.workspaceId === "string") quotaCache.clear();
 				res.end(JSON.stringify({
 					ok: true,
 					baseURL: next.baseURL,
@@ -629,7 +454,7 @@ export function apply(ctx, rawConfig = {}) {
 				const cacheKey = `${config.workspaceId}`;
 				const cached = quotaCache.get(cacheKey);
 				if (!force && cached !== undefined && Date.now() - cached.at < QUOTA_CACHE_MS) {
-					res.end(JSON.stringify({ ok: true, source: "account", quota: cached.value }));
+					res.end(JSON.stringify({ ok: true, source: "account", showUsage: config.showUsage !== false, quota: cached.value }));
 					return;
 				}
 				const controlKey = await resolveCredential(ctx, CONTROL_KEY_REF);
@@ -638,7 +463,7 @@ export function apply(ctx, rawConfig = {}) {
 					: await readAccountQuota({ controlKey, workspaceId: config.workspaceId, locale });
 				// a successful read is cached; a failure is not, so the next open retries
 				if (quota.ok === true) quotaCache.set(cacheKey, { at: Date.now(), value: quota });
-				res.end(JSON.stringify({ ok: true, source: "account", quota }));
+				res.end(JSON.stringify({ ok: true, source: "account", showUsage: config.showUsage !== false, quota }));
 			} catch (error) {
 				res.statusCode = 500;
 				res.end(JSON.stringify({ ok: false, error: error instanceof Error ? error.message : String(error) }));
@@ -918,6 +743,115 @@ export function apply(ctx, rawConfig = {}) {
 			}
 		}
 	}), "dsh-opendesign-plus: sign-in cancel route");
+
+	ctx.effect(() => ctx.webServer.register({
+		kind: "exact",
+		path: "/dsh-opendesign-plus/logout",
+		handler: async (req, res) => {
+			jsonResponse(res);
+			try {
+				assertMutationRequest(req);
+				cancelLogin();
+				const config = resolved();
+				const credentials = ctx.get("credentials");
+				const clearRef = async (refName) => {
+					if (credentials === undefined || typeof refName !== "string" || refName.length === 0) return;
+					const ref = credentialRef(refName);
+					if (typeof credentials.unset === "function") await credentials.unset(ref);
+					else if (typeof credentials.remove === "function") await credentials.remove(ref);
+					else if (typeof credentials.set === "function") await credentials.set(ref, "");
+				};
+				await Promise.all([clearRef(CONTROL_KEY_REF), clearRef(config.apiKeyEnv)]);
+				await updateOwnConfig({ accountEmail: "", workspaceId: "" });
+				quotaCache.clear();
+				liveIds = [];
+				liveAt = 0;
+				liveError = null;
+				login = {
+					state: "idle", deviceId: "", deviceSecret: "", userCode: "", url: "",
+					interval: 2, expiresAt: 0, error: null, account: null, workspaceId: null
+				};
+				res.end(JSON.stringify({
+					ok: true,
+					...loginSnapshot(),
+					controlKeyRef: CONTROL_KEY_REF,
+					accountConfigured: false,
+					accountEmail: ""
+				}));
+			} catch (error) {
+				res.statusCode = 400;
+				res.end(JSON.stringify({ ok: false, error: error instanceof Error ? error.message : String(error) }));
+			}
+		}
+	}), "dsh-opendesign-plus: sign-out route");
+
+	// ── chat commands ──────────────────────────────────────────────────────
+	if (typeof ctx.commands?.register === "function") {
+		ctx.commands.register({
+			name: "opendesign-plus-refresh",
+			description: "fetch the live OpenDesign model list into this adapter's own route (model picker updates immediately)",
+			handler: async () => {
+				try {
+					const config = resolved();
+					await refreshCatalog({ force: true });
+					if (liveError !== null) throw new Error(liveError);
+					const previous = new Set(config.models.map((model) => model.id));
+					const models = liveIds.map((id) => catalogEntryFields(id, catalog, config.defaultApi));
+					await updateOwnConfig({ models, modelSource: "selected" });
+					const added = liveIds.filter((id) => !previous.has(id)).length;
+					const removed = [...previous].filter((id) => !liveIds.includes(id)).length;
+					const zh = uiLocale(ctx) === "zh";
+					return {
+						kind: "success",
+						text: zh
+							? `OpenDesign 模型已同步：共 ${liveIds.length} 个，新增 ${added} 个${removed > 0 ? `，移除 ${removed} 个` : ""}。模型选择器现在即可使用全部模型。`
+							: `OpenDesign models synced: ${liveIds.length} total, ${added} added${removed > 0 ? `, ${removed} removed` : ""}. The model picker now offers all of them.`
+					};
+				} catch (error) {
+					return { kind: "error", text: error instanceof Error ? error.message : String(error) };
+				}
+			}
+		});
+
+		ctx.commands.register({
+			name: "opendesign-plus-usage",
+			description: "show OpenDesign subscription quota windows and remaining reset cards",
+			handler: async () => {
+				try {
+					const config = resolved();
+					const controlKey = await resolveCredential(ctx, CONTROL_KEY_REF);
+					if (controlKey === undefined) {
+						throw new Error("not signed in to an OpenDesign account — sign in from Settings → Plugins → OpenDesign Plus");
+					}
+					const zh = uiLocale(ctx) === "zh";
+					const locale = zh ? "zh" : "en";
+					const [quota, cards] = await Promise.all([
+						readAccountQuota({ controlKey, workspaceId: config.workspaceId, locale }),
+						fetchResetCards(controlKey).catch(() => null)
+					]);
+					if (quota.ok !== true) throw new Error(quota.error ?? "quota request failed");
+					const lines = [zh ? "OpenDesign 订阅用量:" : "OpenDesign plan usage:"];
+					for (const window of quota.windows) {
+						const pct = Math.round(Number(window.percent) || 0);
+						const reset = typeof window.resetAt === "number" && window.resetAt > 0
+							? (zh
+								? `, ${new Date(window.resetAt).toLocaleString("zh-CN")} 重置`
+								: `, resets ${new Date(window.resetAt).toLocaleString("en-US")}`)
+							: "";
+						lines.push(zh
+							? `  ${window.label || window.id}: 剩余 ${pct}% (${window.remaining}/${window.limit})${reset}`
+							: `  ${window.label || window.id}: ${pct}% left (${window.remaining}/${window.limit})${reset}`);
+					}
+					if (cards && cards.ok === true) {
+						lines.push(zh ? `  重置卡: ${cards.count} 张` : `  Reset cards: ${cards.count}`);
+					}
+					return { kind: "success", text: lines.join("\n") };
+				} catch (error) {
+					return { kind: "error", text: error instanceof Error ? error.message : String(error) };
+				}
+			}
+		});
+	}
 
 	// ── self-host the browser bundle ───────────────────────────────────────
 	mountClientBundle(ctx, {

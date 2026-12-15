@@ -146,6 +146,7 @@ test("the client registers the card slots and the bottom-left sidebar widget", (
 	assert.deepEqual(names, ["settings.plugin.item", "plugins.bundle.config", "sidebar.footer.action"]);
 	const sidebar = registrations.find((entry) => entry.options.name === "sidebar.footer.action");
 	assert.equal(sidebar.options.id, "dsh-opendesign-plus");
+	assert.equal(sidebar.options.order, 2);
 	assert.equal(sidebar.options.label, "OpenDesign");
 	assert.equal(sidebar.options.locale, "dsh-opendesign-plus");
 	assert.equal(typeof sidebar.component, "function");
@@ -256,4 +257,91 @@ test("the sidebar shows reset cards: count, nearest expiry, and a Use button", (
 	const emptyTree = emptyReact.render(Empty, { wide: true, t: translator(emptyMounted.dictionaries) });
 	assert.match(textOf(emptyTree), /没有可用的重置卡/);
 	assert.equal(findAll(emptyTree, "button").some((node) => textOf(node) === "使用"), false);
+});
+
+test("dictionaries have zero unused keys", () => {
+	const { dictionaries } = mount(makeReact());
+	const { en } = dictionaries["dsh-opendesign-plus"];
+	for (const key of Object.keys(en)) {
+		const referenced = source.includes(`"${key}"`);
+		const interpolated = key === "filter.all" || key === "filter.on" || key === "filter.off";
+		assert.ok(referenced || interpolated, `unused dictionary key "${key}" in opendesign-plus/lib/client.js`);
+	}
+});
+
+test("bundle injects scoped CSS once into document.head including collapsed rail", () => {
+	const tags = [];
+	let descriptorWithDoc = null;
+	const doc = {
+		querySelector(sel) {
+			return tags.find((tag) => sel.includes(tag.dataset.pluginCss)) ?? null;
+		},
+		createElement() {
+			return { dataset: {}, textContent: "" };
+		},
+		head: {
+			appendChild(tag) {
+				tags.push(tag);
+			}
+		}
+	};
+	runInContext(source, createContext({
+		window: { __ModuleLoader__: { load(value) { descriptorWithDoc = value; } } },
+		document: doc,
+		console,
+		setInterval,
+		clearInterval,
+		setTimeout,
+		clearTimeout
+	}));
+	const react = makeReact({ 0: SAMPLE_USAGE });
+	const client = descriptorWithDoc.factory((name) => (name === "react" ? react : {}));
+	assert.equal(tags.length, 1);
+	assert.equal(tags[0].dataset.pluginCss, "dsh-opendesign-plus/card.css");
+	assert.match(tags[0].textContent, /\.odsw-rail/);
+	assert.doesNotMatch(tags[0].textContent, /input\[type=password\]/);
+
+	const regs = [];
+	client.apply({
+		locale: { register: () => () => {}, bind: () => (k) => k },
+		effect: (fn) => fn(),
+		slots: { inject: (_n, r) => r(), register: (o, c) => { regs.push({ o, c }); return () => {}; } }
+	});
+	const SidebarUsage = regs.find((r) => r.o.name === "sidebar.footer.action").c;
+	const railTree = react.render(SidebarUsage, { wide: false, t: (k) => k });
+	assert.equal(railTree.props.className, "odsw-rail");
+	const wideTree = react.render(SidebarUsage, { wide: true, t: translator({ "dsh-opendesign-plus": client.dictionaries }) });
+	assert.equal(findAll(wideTree, "style").length, 0, "styles live in document.head once, not per render");
+	assert.ok(findAll(wideTree, "div").some((node) => node.props?.role === "progressbar"));
+});
+
+test("card supports summary view, empty baseURL disabled state, filters, Copy code, and Sign out", () => {
+	const react = makeReact({
+		0: { ok: true, baseURL: "", defaultApi: "openai-completions", showUsage: true, keyConfigured: true, accountConfigured: true, accountEmail: "a@b.c" },
+		1: { ok: true, served: [{ id: "m1" }], candidates: [{ id: "m1", name: "Model 1", input: ["text", "image"], api: "openai-completions" }] },
+		2: null,
+		3: "",
+		4: "openai-completions",
+		5: true,
+		6: new Set(["m1"]),
+		7: new Set(["m1"]),
+		8: "",
+		9: "all",
+		10: false,
+		11: "",
+		12: null,
+		13: null,
+		14: null,
+		15: { state: "pending", userCode: "XYZ-123", url: "https://open-design.ai/activate", expiresAt: Date.now() + 300000 }
+	});
+	const { registrations, dictionaries } = mount(react);
+	const Card = registrations.find((entry) => entry.options.name === "plugins.bundle.config").component;
+	const summary = react.render(Card, { view: "summary", t: translator(dictionaries) });
+	assert.equal(typeof summary, "string");
+	const full = react.render(Card, { t: translator(dictionaries) });
+	const buttons = findAll(full, "button");
+	const saveBtn = buttons.find((b) => textOf(b) === "保存");
+	assert.equal(saveBtn.props.disabled, true, "Save disabled when baseURL is empty");
+	assert.ok(buttons.some((b) => textOf(b) === "复制"), "Copy button rendered in pending login");
+	assert.ok(findAll(full, "code").some((c) => textOf(c) === "XYZ-123"), "Selectable device code rendered");
 });

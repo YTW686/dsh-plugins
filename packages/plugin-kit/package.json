@@ -10,6 +10,9 @@
     "./pi-wire": "./lib/pi-wire.js",
     "./adapter-helpers": "./lib/adapter-helpers.js",
     "./host-helpers": "./lib/host-helpers.js",
+    "./config-schema": "./lib/config-schema.js",
+    "./catalog": "./lib/catalog.js",
+    "./modelsdev": "./lib/modelsdev.js",
     "./testing": "./lib/testing.js",
     "./package.json": "./package.json"
   },
@@ -51,6 +54,10 @@
     }
   },
   "license": "MIT",
+  "homepage": "https://github.com/yumusb/dsh-plugins/tree/main/packages/plugin-kit#readme",
+  "bugs": {
+    "url": "https://github.com/yumusb/dsh-plugins/issues"
+  },
   "publishConfig": {
     "access": "public"
   },

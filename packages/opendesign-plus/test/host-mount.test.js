@@ -151,3 +151,109 @@ test("mount registers one route, the web surfaces and the live catalog", async (
 		globalThis.fetch = realFetch;
 	}
 });
+
+test("logout route, force-refresh models-info, and chat commands", async () => {
+	const routes = new Map();
+	const commands = new Map();
+	const settingsData = {
+		"dsh-opendesign-plus": { accountEmail: "user@example.com", workspaceId: "ws-1", showUsage: true, models: [], modelSource: "catalog" },
+		locale: { preference: "en" }
+	};
+	const unsetRefs = [];
+	let gatewayCalls = 0;
+	globalThis.fetch = async (url, init) => {
+		const href = String(url);
+		if (href.endsWith("/models")) {
+			gatewayCalls += 1;
+			return { ok: true, status: 200, json: async () => GATEWAY_PAYLOAD };
+		}
+		if (href.includes("plans.json")) return { ok: true, status: 200, json: async () => PLANS_PAYLOAD };
+		if (href.includes("/billing/preflight")) {
+			return {
+				ok: true, status: 200,
+				json: async () => ({ codingPlan: { tier: "go", windows: [{ id: "18000", label: "5 hours", used: 100, limit: 1000, remaining: 900, durationSeconds: 18000 }] } })
+			};
+		}
+		if (href.includes("/billing/summary")) return { ok: true, status: 200, json: async () => ({ membershipTier: "go", subscriptionStatus: "active" }) };
+		if (href.includes("/reset-cards") || href.includes("/credit-reset-cards")) {
+			return { ok: true, status: 200, json: async () => ({ cards: [{ id: "c1", expiresAt: Date.now() + 86400000 }] }) };
+		}
+		return { ok: false, status: 404, json: async () => ({ error: "not stubbed: " + href }) };
+	};
+	const ctx = {
+		settings: {
+			describe: () => [
+				{ ns: "locale", value: settingsData.locale },
+				{ ns: "dsh-opendesign-plus", value: settingsData["dsh-opendesign-plus"] }
+			],
+			configure: () => () => {},
+			register: (ns, Config) => ({ get: () => Config(settingsData[ns]) }),
+			get: (ns) => settingsData[ns],
+			update: async (ns, patch) => {
+				settingsData[ns] = { ...(settingsData[ns] ?? {}), ...patch };
+			}
+		},
+		effect: (fn) => { fn(); },
+		get: (name) => name === "credentials"
+			? {
+				resolve: async () => ({ value: "sk-live" }),
+				unset: async (ref) => { unsetRefs.push(ref); }
+			}
+			: undefined,
+		logger: { warn: () => {}, error: () => {}, info: () => {} },
+		webServer: {
+			register: (route) => { routes.set(route.path, route.handler); },
+			tapIndex: () => {}
+		},
+		commands: {
+			register: (cmd) => { commands.set(cmd.name, cmd); }
+		},
+		llm: {
+			registerAdapter: () => ({ replace: () => {} })
+		}
+	};
+	try {
+		apply(ctx, settingsData["dsh-opendesign-plus"]);
+		await new Promise((resolve) => setTimeout(resolve, 40));
+		const callsAfterMount = gatewayCalls;
+
+		// Non-destructive force refresh re-fetches without changing modelSource
+		const infoRes = { text: "", statusCode: 200, setHeader: () => {}, end(t) { this.text = t; } };
+		await routes.get("/dsh-opendesign-plus/models-info")({ method: "GET", url: "/dsh-opendesign-plus/models-info?force=1", headers: {} }, infoRes);
+		const info = JSON.parse(infoRes.text);
+		assert.equal(info.ok, true);
+		assert.ok(gatewayCalls > callsAfterMount, "?force=1 must bypass catalog TTL");
+		assert.equal(settingsData["dsh-opendesign-plus"].modelSource, "catalog");
+
+		// Chat commands are registered and executable
+		assert.ok(commands.has("opendesign-plus-refresh"));
+		assert.ok(commands.has("opendesign-plus-usage"));
+		const refreshResult = await commands.get("opendesign-plus-refresh").handler();
+		assert.equal(refreshResult.kind, "success");
+		assert.equal(settingsData["dsh-opendesign-plus"].modelSource, "selected");
+		assert.equal(settingsData["dsh-opendesign-plus"].models.length, 2);
+
+		const usageResult = await commands.get("opendesign-plus-usage").handler();
+		assert.equal(usageResult.kind, "success");
+		assert.match(usageResult.text, /90% left/);
+
+		// Logout rejects GET and clears credentials + account identity on POST + JSON
+		const badLogout = { text: "", statusCode: 200, setHeader: () => {}, end(t) { this.text = t; } };
+		await routes.get("/dsh-opendesign-plus/logout")({ method: "GET", headers: {} }, badLogout);
+		assert.equal(badLogout.statusCode, 400);
+
+		const logoutRes = { text: "", statusCode: 200, setHeader: () => {}, end(t) { this.text = t; } };
+		await routes.get("/dsh-opendesign-plus/logout")({
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			on(ev, fn) { if (ev === "data") fn(Buffer.from("{}")); if (ev === "end") fn(); }
+		}, logoutRes);
+		assert.equal(logoutRes.statusCode, 200);
+		assert.equal(JSON.parse(logoutRes.text).accountConfigured, false);
+		assert.equal(settingsData["dsh-opendesign-plus"].accountEmail, "");
+		assert.equal(settingsData["dsh-opendesign-plus"].workspaceId, "");
+		assert.equal(unsetRefs.length, 2);
+	} finally {
+		globalThis.fetch = realFetch;
+	}
+});

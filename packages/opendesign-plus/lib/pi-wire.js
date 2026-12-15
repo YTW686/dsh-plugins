@@ -9,13 +9,12 @@ import {
 	classifyPiAiError,
 	endpointFor,
 	mapStopReason,
-	mapUsage,
 	streamVia,
 	toPiContext as kitToPiContext,
 	toPiModel as kitToPiModel
 } from "@yumusb/dsh-plugin-kit/pi-wire";
 
-export { SUPPORTED_PROTOCOLS, classifyPiAiError, endpointFor, mapStopReason, mapUsage, streamVia };
+export { SUPPORTED_PROTOCOLS, classifyPiAiError, endpointFor, mapStopReason, streamVia };
 
 /**
  * Build the pi-ai model descriptor using OpenDesign's 1 MiB default context window.

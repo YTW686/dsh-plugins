@@ -8,7 +8,7 @@
  * @module @yumusb/dsh-plugin-kit/adapter-helpers
  */
 
-import { LlmError } from "./compat.js";
+import { LlmError, ReasoningEffortId } from "./compat.js";
 
 /** Default long-edge bound for one request image. */
 export const IMAGE_MAX_LONG_EDGE = 2048;
@@ -166,4 +166,56 @@ export async function prepareImages(
 		);
 	}
 	return images;
+}
+
+/**
+ * Build the shared gateway retry policy with configurable `retries` and optional
+ * plugin-specific retryable error codes (e.g. `"STREAM_CLOSED"`, `"ABORTED"`).
+ * @param {number|undefined} retries
+ * @param {readonly string[]} [extraCodes]
+ */
+export function buildRetryPolicy(retries, extraCodes = []) {
+	return {
+		mode: "normal",
+		maxRetries: Number.isInteger(retries) && /** @type {number} */ (retries) >= 0 ? /** @type {number} */ (retries) : 3,
+		retryableCodes: ["EMPTY_RESPONSE", "RATE_LIMIT", "SERVER", "TIMEOUT", "TRANSPORT", "PROVIDER_ERROR", ...extraCodes],
+		initialDelayMs: 800,
+		maxDelayMs: 15000,
+		jitterRatio: 0.1
+	};
+}
+
+/**
+ * Build the resolved model descriptor expected by `LlmAdapter.resolveModel`.
+ * @param {object} params
+ * @param {string} params.provider
+ * @param {string} params.id
+ * @param {Record<string, any>} params.resolved
+ * @param {{ defaultContextWindow?: number, defaultMaxTokens?: number }} params.config
+ * @param {"zh"|"en"} params.locale
+ * @param {number} [params.fallbackContextWindow]
+ */
+export function buildResolvedModelInfo({ provider, id, resolved, config, locale, fallbackContextWindow }) {
+	const reasoning = resolved.reasoning === true && Array.isArray(resolved.efforts) && resolved.efforts.length > 0
+		? {
+			efforts: ["off", ...resolved.efforts].map((effortId) => ({
+				id: /** @type {any} */ (ReasoningEffortId(effortId)),
+				name: effortLabel(effortId, locale)
+			})),
+			...(resolved.efforts.includes("high") || resolved.efforts.includes("max")
+				? { defaultEffort: /** @type {any} */ (ReasoningEffortId(resolved.efforts.includes("high") ? "high" : "max")) }
+				: {})
+		}
+		: undefined;
+	return {
+		provider,
+		id,
+		name: resolved.name ?? id,
+		context: {
+			contextWindow: resolved.contextWindow ?? config.defaultContextWindow ?? fallbackContextWindow
+		},
+		defaultMaxTokens: requestOutputCap(resolved, config),
+		...(reasoning !== undefined ? { reasoning } : {}),
+		...(Array.isArray(resolved.input) ? { inputModalities: /** @type {any} */ (resolved.input) } : {})
+	};
 }

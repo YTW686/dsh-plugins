@@ -26,55 +26,17 @@
  * @module dsh-commandcode-plus/catalog
  */
 
-/**
- * The UI language for capability tags. DSH stores its own preference in the
- * `locale` settings namespace; an unknown or absent value falls back to `zh`,
- * matching the rest of the harness.
- * @param {unknown} preference
- * @returns {"zh"|"en"}
- */
-export function normalizeLocale(preference) {
-	return preference === "en" ? "en" : "zh";
-}
+import {
+	capabilityTags,
+	catalogEntryFields,
+	catalogIds,
+	displayName,
+	normalizeLocale,
+	resolveEntry as kitResolveEntry,
+	servedEntries
+} from "@yumusb/dsh-plugin-kit/catalog";
 
-/**
- * Capability tag labels per language. The tags describe the MODEL, so they are
- * rendered in the active UI language rather than stored — a stored tag would go
- * stale the moment the user switches language.
- */
-const CAPABILITY_TAGS = Object.freeze({
-	zh: { reasoning: "推理", image: "图文" },
-	en: { reasoning: "Reasoning", image: "Image" }
-});
-
-/**
- * The capability tags for one model, in the active language.
- * @param {{ reasoning?: boolean, input?: readonly string[] } | undefined} cap
- * @param {"zh"|"en"} [locale]
- * @returns {string[]}
- */
-export function capabilityTags(cap, locale = "zh") {
-	const labels = CAPABILITY_TAGS[locale] ?? CAPABILITY_TAGS.zh;
-	const tags = [];
-	if (cap?.reasoning === true) tags.push(labels.reasoning);
-	if (Array.isArray(cap?.input) && cap.input.includes("image")) tags.push(labels.image);
-	return tags;
-}
-
-/**
- * The user-facing display name for one entry: the vendor name plus the
- * capability tags, in the active language. This is what the model picker
- * renders — image support in particular has no other indicator there, since
- * the picker reads `reasoning`/`efforts` but not `inputModalities`.
- * @param {{ name?: string, reasoning?: boolean, input?: readonly string[] } | undefined} cap
- * @param {"zh"|"en"} [locale]
- * @returns {string|undefined}
- */
-export function displayName(cap, locale = "zh") {
-	if (cap?.name === undefined) return undefined;
-	const tags = capabilityTags(cap, locale);
-	return tags.length > 0 ? `${cap.name} · ${tags.join(" · ")}` : cap.name;
-}
+export { capabilityTags, catalogEntryFields, catalogIds, displayName, normalizeLocale, servedEntries };
 
 /**
  * Plan ranks, in the gateway's own order (the CLI's `Xr` list): a model whose
@@ -401,131 +363,14 @@ export async function fetchLiveModels(baseURL, { timeoutMs = 15000, retries = 2 
 }
 
 /**
- * A configured modalities list, or `undefined` when it declares nothing.
- *
- * An EMPTY array means "states no answer" in this vocabulary, not "accepts no
- * input": a configuration migrated from an `llm-pi-ai` route carries
- * `input: []` on every entry, and pi-ai reads that as "defer to the catalog".
- * Reading it literally here would silently strip image support from every
- * migrated model, so an empty list falls through to the catalog exactly as an
- * absent one does.
- * @param {unknown} value
- * @returns {readonly string[]|undefined}
- */
-function declaredInput(value) {
-	return Array.isArray(value) && value.length > 0 ? value : undefined;
-}
-
-/**
- * The catalog entry for one id, or an empty object when the catalog does not
- * describe it (an unlisted model is still callable by id).
+ * Merge one configured entry over the catalog facts (including Command Code plan/category fields).
  * @param {string} id
+ * @param {Record<string, unknown> & { id?: string }} [entry]
  * @param {Map<string, import("./modelsdev.js").ExternalEntry>} [catalog]
- * @returns {import("./modelsdev.js").ExternalEntry}
- */
-function entryOf(id, catalog) {
-	return catalog?.get(id) ?? {};
-}
-
-/**
- * Merge one configured entry over the catalog facts. Precedence: the user's
- * explicit entry wins field by field, then the catalog, then the documented
- * defaults.
- * @param {string} id
- * @param {Record<string, unknown> & { id?: string }} [entry] - user config entry.
- * @param {Map<string, import("./modelsdev.js").ExternalEntry>} [catalog] - merged catalog, when loaded.
- * @param {"zh"|"en"} [locale] - language for the capability tags.
- * @returns {{ name: string|undefined, contextWindow: number|undefined, maxTokens: number|undefined, input: readonly string[]|undefined, reasoning: boolean|undefined, efforts: readonly string[]|undefined, offWire: string|null, api: string|undefined }}
+ * @param {"zh"|"en"} [locale]
  */
 export function resolveEntry(id, entry, catalog, locale = "zh") {
-	const cap = entryOf(id, catalog);
-	const efforts = entry?.efforts ?? cap.efforts;
-	// The stored name is the plain catalog name (settings stay locale-neutral).
-	// Tags are added here, in the active language, so switching language updates
-	// the picker without rewriting settings. A name the user customized is
-	// shown verbatim — only a name that is still the catalog's gets tags.
-	const base = entry?.name ?? cap.name;
-	const isCatalogName = cap.name !== undefined && base === cap.name;
-	return {
-		name: base === undefined ? undefined : isCatalogName ? displayName(cap, locale) : base,
-		contextWindow: /** @type {any} */ (entry?.contextWindow) ?? cap.contextWindow,
-		maxTokens: /** @type {any} */ (entry?.maxTokens) ?? cap.maxTokens,
-		input: declaredInput(entry?.input) ?? cap.input,
-		reasoning: /** @type {any} */ (entry?.reasoning) ?? cap.reasoning,
-		efforts: Array.isArray(efforts) ? efforts : undefined,
-		offWire: /** @type {any} */ (entry?.offWire) ?? cap.offWire ?? null,
-		minimumPlan: /** @type {any} */ (entry?.minimumPlan) ?? cap.minimumPlan,
-		category: /** @type {any} */ (entry?.category) ?? cap.category,
-		group: /** @type {any} */ (entry?.group) ?? cap.group,
-		description: /** @type {any} */ (entry?.description) ?? cap.description,
-		// no protocol default here: `pi-wire` refuses an unknown protocol loudly
-		// rather than guessing a wire and failing obscurely at the gateway
-		api: /** @type {any} */ (entry?.api) ?? cap.api
-	};
-}
-
-/**
- * The settings-entry fields for one model: the plain display name, the
- * capacities the catalog knows, and the WIRE PROTOCOL.
- *
- * The name is deliberately WITHOUT capability tags: settings are persisted and
- * shared, so a localized tag baked in here would go stale the moment the UI
- * language changed. `resolveEntry` adds them at render time instead.
- *
- * `api` matters most: it is the field that makes a stored entry
- * self-sufficient. An entry without it would fall back to a default wire and
- * silently break a Claude model (messages) or a GPT model (responses) whenever
- * the live catalog is unavailable.
- * @param {string} id
- * @param {Map<string, import("./modelsdev.js").ExternalEntry>} [catalog]
- * @returns {Record<string, unknown> & { id: string }}
- */
-export function catalogEntryFields(id, catalog) {
-	const cap = entryOf(id, catalog);
-	const name = cap.name;
-	return {
-		id,
-		...(name !== undefined ? { name } : {}),
-		...(cap.contextWindow !== undefined ? { contextWindow: cap.contextWindow } : {}),
-		...(cap.maxTokens !== undefined ? { maxTokens: cap.maxTokens } : {}),
-		...(Array.isArray(cap.input) && cap.input.length > 0 ? { input: [...cap.input] } : {}),
-		...(cap.reasoning !== undefined ? { reasoning: cap.reasoning } : {}),
-		...(Array.isArray(cap.efforts) && cap.efforts.length > 0 ? { efforts: [...cap.efforts] } : {}),
-		...(cap.offWire !== undefined ? { offWire: cap.offWire } : {}),
-		// `minimumPlan`/`category`/`group`/`description` are deliberately NOT
-		// persisted: the settings schema does not model them and a stored copy
-		// would go stale the moment the gateway changes plan gating. The card
-		// reads them from the live catalog via `resolveEntry`.
-		...(cap.api !== undefined ? { api: cap.api } : {})
-	};
-}
-
-/**
- * The model entries a route actually serves.
- *
- * `modelSource` disambiguates an empty list, which would otherwise be
- * overloaded: under `catalog` it means "I have not chosen, serve everything the
- * gateway lists", while under `selected` it means "I chose nothing" — the state
- * a user reaches by unchecking every model and applying. Without the
- * distinction, disabling the last model would silently re-enable everything.
- * @param {ReadonlyArray<Record<string, unknown> & { id: string }>} configured
- * @param {string} [modelSource] - "catalog" (default) or "selected".
- * @param {ReadonlyArray<string>} [liveIds] - ids the gateway lists, in its order.
- * @returns {Array<Record<string, unknown> & { id: string }>}
- */
-export function servedEntries(configured, modelSource, liveIds) {
-	if (modelSource === "selected") return [...configured];
-	if (configured.length > 0) return [...configured];
-	return catalogIds(liveIds).map((id) => ({ id }));
-}
-
-/**
- * Every model id the gateway lists, in gateway order. Empty when the list has
- * not loaded — there is no offline model list by design, only the entries the
- * user has configured.
- * @param {ReadonlyArray<string>} [liveIds]
- * @returns {string[]}
- */
-export function catalogIds(liveIds) {
-	return liveIds === undefined ? [] : [...liveIds];
+	return kitResolveEntry(id, entry, catalog, locale, {
+		extraMergedFields: ["minimumPlan", "category", "group", "description"]
+	});
 }

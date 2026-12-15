@@ -29,7 +29,7 @@ import {
 	LlmError,
 	QUOTA_EXCEEDED_CODE,
 	ToolCallId
-} from "./dsh-compat.js";
+} from "@yumusb/dsh-plugin-kit/compat";
 
 /** The path of the CLI transport, relative to the gateway origin. */
 export const ALPHA_PATH = "/alpha/generate";

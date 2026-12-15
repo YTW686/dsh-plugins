@@ -49,7 +49,6 @@ window.__ModuleLoader__.load({
 			"test.unsaved": " · 测的是输入框里的值，尚未保存",
 			"test.passed": "已通过",
 			"fetch.failed": "获取失败：{msg}",
-			"fetch.empty": "网关没有返回任何模型",
 			"apply.failed": "应用失败：{msg}",
 			"apply.none": "已停用全部模型，模型选择器中将不再显示。",
 			"apply.ok": "已启用 {n} 个模型。",
@@ -57,8 +56,6 @@ window.__ModuleLoader__.load({
 			"title.count": "{n} 个模型已启用",
 			"desc": "连接 OpenCode GO 网关、登录 OpenCode 账号，并选择要在此使用的模型。",
 			"field.baseUrl": "网关地址",
-			"key.configured": "密钥已配置",
-			"key.unconfigured": "未配置密钥",
 			"key.placeholderSet": "已配置，留空则不修改",
 			"key.placeholderNew": "粘贴 API 密钥",
 			"key.label": "API 密钥",
@@ -72,7 +69,12 @@ window.__ModuleLoader__.load({
 			"login.start": "登录 OpenCode 账号",
 			"login.restart": "重新登录",
 			"login.cancel": "取消登录",
-			"login.pending": "请在浏览器打开授权页并批准（设备码 {code}）：",
+			"login.pending": "请在浏览器打开授权页并批准：",
+			"login.code": "设备码",
+			"login.expiresIn": "约 {time} 后过期",
+			"login.popupBlocked": "浏览器未自动打开？可复制上方链接手动访问，或点击下方「打开授权页面」。",
+			"btn.copy": "复制",
+			"btn.copied": "已复制",
 			"login.waiting": "等待浏览器批准…",
 			"login.open": "打开授权页面",
 			"login.choose": "该账号有多个工作空间，请选择要在此插件中使用的一个：",
@@ -86,6 +88,8 @@ window.__ModuleLoader__.load({
 			"login.failed": "登录失败：{msg}",
 			"login.logout": "退出登录",
 			"login.loggingOut": "退出中…",
+			"login.logoutConfirm": "确定退出当前 OpenCode 账号吗？",
+			"login.loggedOut": "已退出登录。",
 			"login.signedIn": "已登录",
 			"login.signedOut": "未登录",
 			"login.legacy": "旧版 API 密钥",
@@ -131,7 +135,7 @@ window.__ModuleLoader__.load({
 			"btn.discard": "放弃更改",
 			"dirty": "有未保存的更改",
 			"conflict.title": "模型重复了",
-			"conflict.body": "你在默认的模型配置里也启用了 OpenCode GO，所以这些模型会出现两次。",
+			"conflict.body": "检测到 {provider}（{ns}）也在配置同一网关，所以这些模型会出现两次。",
 			"conflict.models": "（{n} 个模型）",
 			"conflict.remove": "删掉 {provider}",
 			"conflict.removing": "移除中…",
@@ -148,6 +152,8 @@ window.__ModuleLoader__.load({
 			"usage.loading": "读取用量…",
 			"usage.resetsIn": "{time} 后重置",
 			"usage.resetsAt": "{date} 重置",
+			"usage.lessThanMin": "<1分钟",
+			"usage.pctUsed": "已用 {pct}%",
 			"usage.railTitle": "OpenCode GO 月额度 {pct}%",
 			"usage.railFallback": "GO",
 			"usage.error": "用量获取失败：{msg}",
@@ -171,7 +177,6 @@ window.__ModuleLoader__.load({
 			"test.unsaved": " · tested the field values, which are not saved yet",
 			"test.passed": "passed",
 			"fetch.failed": "Fetch failed: {msg}",
-			"fetch.empty": "The gateway returned no models",
 			"apply.failed": "Apply failed: {msg}",
 			"apply.none": "All models disabled; the picker no longer lists them.",
 			"apply.ok": "Enabled {n} model(s).",
@@ -179,8 +184,6 @@ window.__ModuleLoader__.load({
 			"title.count": "{n} model(s) enabled",
 			"desc": "Connect to the OpenCode GO gateway, sign in to your OpenCode account, and choose which models to use here.",
 			"field.baseUrl": "Gateway URL",
-			"key.configured": "API key configured",
-			"key.unconfigured": "API key not configured",
 			"key.placeholderSet": "Configured — leave blank to keep",
 			"key.placeholderNew": "Paste the API key",
 			"key.label": "API key",
@@ -194,7 +197,12 @@ window.__ModuleLoader__.load({
 			"login.start": "Sign in to OpenCode",
 			"login.restart": "Sign in again",
 			"login.cancel": "Cancel sign-in",
-			"login.pending": "Open the authorization page in your browser and approve it (device code {code}):",
+			"login.pending": "Open the authorization page in your browser and approve it:",
+			"login.code": "Device code",
+			"login.expiresIn": "expires in {time}",
+			"login.popupBlocked": "Browser did not open? Copy the link above or click Open authorization page.",
+			"btn.copy": "Copy",
+			"btn.copied": "Copied",
 			"login.waiting": "Waiting for browser approval…",
 			"login.open": "Open authorization page",
 			"login.choose": "This account has multiple workspaces — choose the one this plugin should use:",
@@ -208,6 +216,8 @@ window.__ModuleLoader__.load({
 			"login.failed": "Sign-in failed: {msg}",
 			"login.logout": "Sign out",
 			"login.loggingOut": "Signing out…",
+			"login.logoutConfirm": "Sign out of your OpenCode account?",
+			"login.loggedOut": "Signed out.",
 			"login.signedIn": "Signed in",
 			"login.signedOut": "Not signed in",
 			"login.legacy": "Legacy API key",
@@ -253,7 +263,7 @@ window.__ModuleLoader__.load({
 			"btn.discard": "Discard changes",
 			"dirty": "Unsaved changes",
 			"conflict.title": "These models are listed twice",
-			"conflict.body": "You also enabled OpenCode GO in the default model configuration, so these models appear twice.",
+			"conflict.body": "Also configured on {provider} ({ns}), so shared models appear twice in the picker.",
 			"conflict.models": "({n} models)",
 			"conflict.remove": "Delete {provider}",
 			"conflict.removing": "Removing…",
@@ -270,6 +280,8 @@ window.__ModuleLoader__.load({
 			"usage.loading": "Loading usage…",
 			"usage.resetsIn": "resets in {time}",
 			"usage.resetsAt": "resets {date}",
+			"usage.lessThanMin": "<1m",
+			"usage.pctUsed": "{pct}% used",
 			"usage.railTitle": "OpenCode GO monthly {pct}%",
 			"usage.railFallback": "GO",
 			"usage.error": "Usage request failed: {msg}",
@@ -390,7 +402,11 @@ window.__ModuleLoader__.load({
 				".ocgp-uw-fill{height:100%;border-radius:3px;transition:width .4s ease}",
 				".ocgp-uw-err{font-size:11px;line-height:16px;color:var(--dsw-alias-label-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
 				".ocgp-uw-rail{box-sizing:border-box;width:36px;height:36px;display:flex;align-items:center;justify-content:center;border-radius:8px;font-size:10px;font-weight:700;color:var(--dsw-alias-label-primary);cursor:default}",
-				".ocgp-uw-rail:hover{background:var(--dsw-alias-interactive-bg-hover)}"
+				".ocgp-uw-rail:hover{background:var(--dsw-alias-interactive-bg-hover)}",
+				".ocgp-btn:focus-visible,.ocgp-link:focus-visible,.ocgp-seg button:focus-visible,.ocgp-chip:focus-visible,.ocgp-uw-refresh:focus-visible{outline:2px solid var(--dsw-alias-button-primary-fill);outline-offset:2px}",
+				".ocgp-pending{display:flex;flex-direction:column;gap:8px;padding:10px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2)}",
+				".ocgp-code-box{display:flex;align-items:center;gap:8px;flex-wrap:wrap}",
+				".ocgp-code{font-family:var(--ds-font-family-code);font-size:14px;font-weight:600;letter-spacing:.08em;user-select:all;color:var(--dsw-alias-label-primary)}"
 			].join("");
 			document.head.appendChild(tag);
 		}
@@ -456,6 +472,10 @@ window.__ModuleLoader__.load({
 			const [loginBusy, setLoginBusy] = react.useState("");
 			const [workspaceChoice, setWorkspaceChoice] = react.useState("");
 			const [loginLine, setLoginLine] = react.useState(null);
+			const [popupBlocked, setPopupBlocked] = react.useState(false);
+			const [copiedCode, setCopiedCode] = react.useState(false);
+			const [nowMs, setNowMs] = react.useState(() => Date.now());
+			const copyTimerRef = react.useRef(null);
 			const [candidates, setCandidates] = react.useState(null);
 			const [picked, setPicked] = react.useState(new Set());
 			const [baseline, setBaseline] = react.useState(new Set());
@@ -475,10 +495,15 @@ window.__ModuleLoader__.load({
 			// card can offer to drop them from the selection
 			const [unavailable, setUnavailable] = react.useState([]);
 			const [conflicts, setConflicts] = react.useState([]);
+			const [conflictLine, setConflictLine] = react.useState(null);
 			const [removing, setRemoving] = react.useState(null);
 			// plan-usage switch (persisted through /config; applies immediately)
 			const [showUsage, setShowUsage] = react.useState(true);
 			const [usageLine, setUsageLine] = react.useState(null);
+
+			react.useEffect(() => () => {
+				if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
+			}, []);
 
 			// One load populates everything: the served set, the live list as
 			// editable candidates, and the conflict scan. The draft resets to the
@@ -500,8 +525,8 @@ window.__ModuleLoader__.load({
 						// the gateway list could not be read; the candidates are
 						// then just the served set, which is worth saying
 						if (json.liveError) setModelLine({ ok: false, text: t("fetch.failed", { msg: String(json.liveError) }) });
-					} else if (res.status === 0 || !json) {
-						setModelLine({ ok: false, text: t("fetch.failed", { msg: "HTTP " + res.status }) });
+					} else {
+						setModelLine({ ok: false, text: t("fetch.failed", { msg: String((json && json.error) || "HTTP " + res.status) }) });
 					}
 				});
 			}, []);
@@ -510,7 +535,7 @@ window.__ModuleLoader__.load({
 			const removeConflict = async (entry) => {
 				const key = entry.settingsNs + "/" + entry.settingsPath.join(".");
 				setRemoving(key);
-				setConnLine(null);
+				setConflictLine(null);
 				try {
 					const { res, json } = await requestJson(API.removeRoute, {
 						method: "POST",
@@ -518,11 +543,11 @@ window.__ModuleLoader__.load({
 						body: JSON.stringify({ settingsNs: entry.settingsNs, settingsPath: entry.settingsPath })
 					});
 					if (res.status === 0 || !json || json.ok !== true) {
-						setConnLine({ ok: false, text: t("conflict.failed", { msg: String((json && json.error) || "HTTP " + res.status) }) });
+						setConflictLine({ ok: false, text: t("conflict.failed", { msg: String((json && json.error) || "HTTP " + res.status) }) });
 						return;
 					}
 					setConflicts(Array.isArray(json.remaining) ? json.remaining : []);
-					setConnLine({ ok: true, text: t("conflict.removed", { provider: entry.provider }) });
+					setConflictLine({ ok: true, text: t("conflict.removed", { provider: entry.provider }) });
 				} finally {
 					setRemoving(null);
 				}
@@ -586,9 +611,24 @@ window.__ModuleLoader__.load({
 			};
 
 			// ── OpenCode account sign-in (host-owned OAuth device flow) ──
+			const copyDeviceCode = async (code) => {
+				if (!code) return;
+				try {
+					if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+						await navigator.clipboard.writeText(code);
+						setCopiedCode(true);
+						if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
+						copyTimerRef.current = setTimeout(() => { setCopiedCode(false); copyTimerRef.current = null; }, 2000);
+					}
+				} catch {
+					// code stays user-select: all
+				}
+			};
+
 			const startLogin = async () => {
 				setLoginBusy("start");
 				setLoginLine(null);
+				setCopiedCode(false);
 				const { res, json } = await requestJson(API.loginStart, {
 					method: "POST",
 					headers: { "content-type": "application/json" },
@@ -596,30 +636,45 @@ window.__ModuleLoader__.load({
 				});
 				setLoginBusy("");
 				if (res.status === 0 || !json || json.ok !== true) {
+					setPopupBlocked(false);
 					setLoginLine({ ok: false, text: t("login.failed", { msg: String((json && json.error) || "HTTP " + res.status) }) });
 					return;
 				}
+				setNowMs(Date.now());
 				setLoginState(json);
 				if (json.url) {
+					let opened = null;
 					try {
-						window.open(json.url, "_blank", "noopener,noreferrer");
+						opened = typeof window !== "undefined" && typeof window.open === "function"
+							? window.open(json.url, "_blank", "noopener,noreferrer")
+							: null;
 					} catch {
-						// popup blocked: the card still shows the clickable link
+						opened = null;
 					}
+					setPopupBlocked(opened === null || opened === undefined);
+				} else {
+					setPopupBlocked(false);
 				}
 			};
 
 			const cancelLogin = async () => {
 				setLoginBusy("cancel");
 				setLoginLine(null);
-				await requestJson(API.loginCancel, {
-					method: "POST",
-					headers: { "content-type": "application/json" },
-					body: "{}"
-				});
-				const { json } = await requestJson(API.loginStatus);
-				setLoginBusy("");
-				if (json && json.ok === true) setLoginState(json);
+				setPopupBlocked(false);
+				try {
+					const { res, json } = await requestJson(API.loginCancel, {
+						method: "POST",
+						headers: { "content-type": "application/json" },
+						body: "{}"
+					});
+					if (res.status === 0 || !json || json.ok !== true) {
+						setLoginLine({ ok: false, text: t("login.failed", { msg: String((json && json.error) || "HTTP " + res.status) }) });
+						return;
+					}
+					setLoginState(json);
+				} finally {
+					setLoginBusy("");
+				}
 			};
 
 			const chooseWorkspace = async () => {
@@ -642,6 +697,9 @@ window.__ModuleLoader__.load({
 			};
 
 			const logoutAccount = async () => {
+				if (typeof window !== "undefined" && typeof window.confirm === "function" && !window.confirm(t("login.logoutConfirm"))) {
+					return;
+				}
 				setLoginBusy("logout");
 				setLoginLine(null);
 				const { res, json } = await requestJson(API.logout, {
@@ -655,6 +713,7 @@ window.__ModuleLoader__.load({
 					return;
 				}
 				setLoginState(json);
+				setLoginLine({ ok: true, text: t("login.loggedOut") });
 				loadInfo();
 				announceUsageRefresh();
 			};
@@ -666,24 +725,31 @@ window.__ModuleLoader__.load({
 			react.useEffect(() => {
 				if (loginPhase !== "pending") return undefined;
 				let alive = true;
-				const timer = setInterval(async () => {
+				const statusTimer = setInterval(async () => {
 					const { json } = await requestJson(API.loginStatus);
 					if (!alive || !json || json.ok !== true) return;
 					setLoginState(json);
 					if (json.state === "approved") {
-						clearInterval(timer);
+						clearInterval(statusTimer);
+						setPopupBlocked(false);
 						loadInfo();
 						announceUsageRefresh();
 					} else if (json.state === "choose_workspace" && Array.isArray(json.workspaces) && json.workspaces.length > 0) {
 						setWorkspaceChoice(json.workspaces[0].id);
-						clearInterval(timer);
+						clearInterval(statusTimer);
+						setPopupBlocked(false);
 					} else if (json.state !== "pending") {
-						clearInterval(timer);
+						clearInterval(statusTimer);
+						setPopupBlocked(false);
 					}
 				}, 1500);
+				const clockTimer = setInterval(() => {
+					if (alive) setNowMs(Date.now());
+				}, 1000);
 				return () => {
 					alive = false;
-					clearInterval(timer);
+					clearInterval(statusTimer);
+					clearInterval(clockTimer);
 				};
 				// eslint-disable-next-line react-hooks/exhaustive-deps
 			}, [loginPhase, loginCode]);
@@ -782,7 +848,11 @@ window.__ModuleLoader__.load({
 				setCheckLine(null);
 				setUnavailable([]);
 				try {
-					const { res, json } = await requestJson(API.check, { method: "POST" });
+					const { res, json } = await requestJson(API.check, {
+						method: "POST",
+						headers: { "content-type": "application/json" },
+						body: "{}"
+					});
 					if (res.status === 0 || !json || json.ok !== true) {
 						setCheckLine({ ok: false, text: t("check.failed", { msg: String((json && json.error) || "HTTP " + res.status) }) });
 						return;
@@ -819,7 +889,8 @@ window.__ModuleLoader__.load({
 					setCheckLine({ ok: false, text: t("check.dirty") });
 					return;
 				}
-				const served = info && Array.isArray(info.models) ? info.models : [];
+				if (!info || !Array.isArray(info.models)) return;
+				const served = info.models;
 				const applied = await commitIds(served.filter((id) => !gone.includes(id)), { quiet: true });
 				if (applied === null) return;
 				setUnavailable([]);
@@ -964,6 +1035,8 @@ window.__ModuleLoader__.load({
 				&& (picked.size !== baseline.size || [...picked].some((id) => !baseline.has(id)));
 			const allVisiblePicked = visible.length > 0 && visiblePicked === visible.length;
 
+			if (props && props.view === "summary") return t("desc");
+
 			return react_jsx_runtime.jsx("li", {
 				className: "ocgp-card",
 				children: [
@@ -1019,6 +1092,8 @@ window.__ModuleLoader__.load({
 									className: "ocgp-field",
 									type: "password",
 									value: apiKey,
+									autoComplete: "off",
+									spellCheck: false,
 									placeholder: legacyKeyConfigured ? t("key.placeholderSet") : t("key.placeholderNew"),
 									"aria-label": t("key.label"),
 									disabled: saving,
@@ -1029,12 +1104,14 @@ window.__ModuleLoader__.load({
 								className: "ocgp-row",
 								children: [
 									react_jsx_runtime.jsx("button", {
+										type: "button",
 										className: "ocgp-btn ocgp-primary",
 										onClick: saveConnection,
 										disabled: saving || baseURL.trim().length === 0,
 										children: saving ? t("btn.saving") : t("btn.save")
 									}),
 									react_jsx_runtime.jsx("button", {
+										type: "button",
 										className: "ocgp-btn",
 										onClick: testConnection,
 										// an empty URL has nothing to test; the field is
@@ -1051,6 +1128,7 @@ window.__ModuleLoader__.load({
 							}),
 							connLine ? react_jsx_runtime.jsx("div", {
 								className: connLine.ok ? "ocgp-line ocgp-ok" : "ocgp-line ocgp-err",
+								"aria-live": "polite",
 								children: connLine.text
 							}) : null
 						]
@@ -1063,11 +1141,31 @@ window.__ModuleLoader__.load({
 							react_jsx_runtime.jsx("div", { className: "ocgp-login-title", children: t("login.title") }),
 							react_jsx_runtime.jsx("div", { className: "ocgp-hint", children: t("login.desc") }),
 							loginPhase === "pending" ? react_jsx_runtime.jsx("div", {
-								className: "ocgp-row",
+								className: "ocgp-pending",
 								children: [
 									react_jsx_runtime.jsx("div", {
 										className: "ocgp-line",
-										children: t("login.pending", { code: (loginState && loginState.userCode) || "—" })
+										children: t("login.pending")
+									}),
+									react_jsx_runtime.jsx("div", {
+										className: "ocgp-code-box",
+										children: [
+											react_jsx_runtime.jsx("span", { className: "ocgp-label", children: t("login.code") }),
+											react_jsx_runtime.jsx("code", {
+												className: "ocgp-code",
+												children: (loginState && loginState.userCode) || "—"
+											}),
+											loginState && loginState.userCode ? react_jsx_runtime.jsx("button", {
+												type: "button",
+												className: "ocgp-btn",
+												onClick: () => copyDeviceCode(loginState.userCode),
+												children: copiedCode ? t("btn.copied") : t("btn.copy")
+											}) : null,
+											loginState && typeof loginState.expiresAt === "number" && loginState.expiresAt > nowMs ? react_jsx_runtime.jsx("span", {
+												className: "ocgp-hint",
+												children: t("login.expiresIn", { time: fmtDuration(loginState.expiresAt - nowMs, t) })
+											}) : null
+										]
 									}),
 									loginState && loginState.url ? react_jsx_runtime.jsx("div", {
 										className: "ocgp-line",
@@ -1079,6 +1177,10 @@ window.__ModuleLoader__.load({
 											children: loginState.url
 										})
 									}) : null,
+									popupBlocked ? react_jsx_runtime.jsx("div", {
+										className: "ocgp-hint",
+										children: t("login.popupBlocked")
+									}) : null,
 									react_jsx_runtime.jsx("div", { className: "ocgp-hint", children: t("login.waiting") }),
 									react_jsx_runtime.jsx("div", {
 										className: "ocgp-row",
@@ -1088,9 +1190,10 @@ window.__ModuleLoader__.load({
 												className: "ocgp-btn",
 												onClick: () => {
 													try {
-														window.open(loginState.url, "_blank", "noopener,noreferrer");
+														const opened = window.open(loginState.url, "_blank", "noopener,noreferrer");
+														if (opened !== null && opened !== undefined) setPopupBlocked(false);
 													} catch {
-														// popup blocked: the link above remains clickable
+														setPopupBlocked(true);
 													}
 												},
 												children: t("login.open")
@@ -1145,6 +1248,7 @@ window.__ModuleLoader__.load({
 							}) : null,
 							loginLine !== null ? react_jsx_runtime.jsx("div", {
 								className: loginLine.ok ? "ocgp-line ocgp-ok" : "ocgp-line ocgp-err",
+								"aria-live": "polite",
 								children: loginLine.text
 							}) : null,
 							loginPhase !== "pending" && loginPhase !== "choose_workspace" ? react_jsx_runtime.jsx("div", {
@@ -1207,6 +1311,7 @@ window.__ModuleLoader__.load({
 							react_jsx_runtime.jsx("div", { className: "ocgp-hint", children: t("usage.hint") }),
 							usageLine ? react_jsx_runtime.jsx("div", {
 								className: usageLine.ok ? "ocgp-line ocgp-ok" : "ocgp-line ocgp-err",
+								"aria-live": "polite",
 								children: usageLine.text
 							}) : null
 						]
@@ -1216,13 +1321,13 @@ window.__ModuleLoader__.load({
 					// Shown only when the scan found another route on the same
 					// gateway: those models appear twice in the picker, and the
 					// fix belongs next to the list it corrupts.
-					conflicts.length > 0 ? react_jsx_runtime.jsx("div", {
+					conflicts.length > 0 || conflictLine !== null ? react_jsx_runtime.jsx("div", {
 						className: "ocgp-section",
 						children: [
-							react_jsx_runtime.jsx("div", {
+							conflicts.length > 0 ? react_jsx_runtime.jsx("div", {
 								className: "ocgp-line ocgp-warn",
 								children: t("conflict.title")
-							}),
+							}) : null,
 							...conflicts.map((entry) => {
 								const key = entry.settingsNs + "/" + entry.settingsPath.join(".");
 								return react_jsx_runtime.jsx("div", {
@@ -1247,7 +1352,12 @@ window.__ModuleLoader__.load({
 										}) : null
 									]
 								}, key);
-							})
+							}),
+							conflictLine ? react_jsx_runtime.jsx("div", {
+								className: conflictLine.ok ? "ocgp-line ocgp-ok" : "ocgp-line ocgp-err",
+								"aria-live": "polite",
+								children: conflictLine.text
+							}) : null
 						]
 					}) : null,
 
@@ -1277,15 +1387,17 @@ window.__ModuleLoader__.load({
 								className: "ocgp-row",
 								children: [
 									react_jsx_runtime.jsx("button", {
+										type: "button",
 										className: "ocgp-btn",
 										onClick: reload,
 										disabled: fetching || applying,
 										children: fetching ? t("btn.fetching") : t("btn.refetch")
 									}),
 									react_jsx_runtime.jsx("button", {
+										type: "button",
 										className: "ocgp-btn",
 										onClick: checkAvailability,
-										disabled: checking || applying || count === 0,
+										disabled: checking || applying || count === null || count === 0,
 										children: checking ? t("btn.checking") : t("btn.check")
 									}),
 									candidates !== null ? react_jsx_runtime.jsx("input", {
@@ -1300,6 +1412,7 @@ window.__ModuleLoader__.load({
 							}),
 							checkLine ? react_jsx_runtime.jsx("div", {
 								className: checkLine.ok ? "ocgp-line ocgp-ok" : "ocgp-line ocgp-err",
+								"aria-live": "polite",
 								children: [
 									checkLine.text,
 									unavailable.length > 0 ? react_jsx_runtime.jsx("button", {
@@ -1374,6 +1487,7 @@ window.__ModuleLoader__.load({
 
 							modelLine ? react_jsx_runtime.jsx("div", {
 								className: modelLine.ok ? "ocgp-line ocgp-ok" : "ocgp-line ocgp-err",
+								"aria-live": "polite",
 								children: modelLine.text
 							}) : null,
 							visible.length > 0
@@ -1442,6 +1556,7 @@ window.__ModuleLoader__.load({
 									className: "ocgp-row",
 									children: [
 										react_jsx_runtime.jsx("button", {
+											type: "button",
 											className: "ocgp-btn ocgp-primary",
 											onClick: apply,
 											disabled: applying || !dirty,
@@ -1477,9 +1592,10 @@ window.__ModuleLoader__.load({
 		// a minute, and nothing at all while the settings switch is off (the host
 		// then answers `{ disabled: true }`).
 
-		/** Compact countdown: "12h 5m", "3d 2h", "8m". */
-		function fmtDuration(ms) {
-			const minutes = Math.max(1, Math.ceil(ms / 60000));
+		/** Compact countdown: "12h 5m", "3d 2h", "8m", or localized "<1m". */
+		function fmtDuration(ms, t) {
+			if (ms <= 60000) return typeof t === "function" ? t("usage.lessThanMin") : "<1m";
+			const minutes = Math.ceil(ms / 60000);
 			const days = Math.floor(minutes / 1440);
 			const hours = Math.floor((minutes % 1440) / 60);
 			const mins = minutes % 60;
@@ -1510,11 +1626,13 @@ window.__ModuleLoader__.load({
 			const t = (props && props.t) || ((key) => key);
 			const [data, setData] = react.useState(null);
 			const [error, setError] = react.useState(null);
+			const [loading, setLoading] = react.useState(false);
 			const [stamp, setStamp] = react.useState(0);
 			// Starts from the shared signal so a card toggle already in effect is
 			// honoured before this component's first poll resolves.
 			const [enabled, setEnabled] = react.useState(usageEnabledSignal);
 			const disabledRetries = react.useRef(0);
+			const seqRef = react.useRef(0);
 			// True when the NEXT poll must bypass the host cache: a pressed
 			// Refresh, or the re-read after the switch flipped on. The background
 			// poll stays a plain GET so N tabs cost the gateway one call a minute.
@@ -1556,7 +1674,9 @@ window.__ModuleLoader__.load({
 			}, [enabled, data]);
 
 			react.useEffect(() => {
+				if (enabled === false) return undefined;
 				let alive = true;
+				const isVisible = () => typeof document === "undefined" || document.visibilityState !== "hidden";
 				// Only the first read of this run honours a force request (a pressed
 				// Refresh, or the retry after the switch flipped on); the minute-long
 				// poll that follows is a plain GET, which the host answers from cache
@@ -1564,31 +1684,49 @@ window.__ModuleLoader__.load({
 				let force = forceNext.current === true;
 				forceNext.current = false;
 				const load = async () => {
+					if (!alive) return;
+					const seq = ++seqRef.current;
+					setLoading(true);
 					try {
 						const res = await fetch(API.usage, force ? { method: "POST", cache: "no-store" } : { cache: "no-store" });
 						force = false;
 						const json = await res.json().catch(() => null);
-						if (!alive) return;
+						if (!alive || seq !== seqRef.current) return;
 						if (json !== null && json.disabled === true) {
 							setData({ disabled: true });
 							setError(null);
+							if (usageEnabledSignal === null) setEnabled(false);
 						} else if (!res.ok || json === null || json.ok !== true) {
 							setError(String((json && json.error) || "HTTP " + res.status));
-							setData(null);
 						} else {
 							setData(json);
 							setError(null);
 						}
 					} catch (e) {
-						if (!alive) return;
+						if (!alive || seq !== seqRef.current) return;
 						setError(String((e && e.message) || e));
-						setData(null);
+					} finally {
+						if (alive && seq === seqRef.current) setLoading(false);
 					}
 				};
 				load();
-				const timer = window.setInterval(load, 60000);
-				return () => { alive = false; window.clearInterval(timer); };
-			}, [stamp]);
+				const timer = window.setInterval(() => {
+					if (isVisible()) load();
+				}, 60000);
+				const onVisible = () => {
+					if (isVisible()) load();
+				};
+				if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+					document.addEventListener("visibilitychange", onVisible);
+				}
+				return () => {
+					alive = false;
+					window.clearInterval(timer);
+					if (typeof document !== "undefined" && typeof document.removeEventListener === "function") {
+						document.removeEventListener("visibilitychange", onVisible);
+					}
+				};
+			}, [stamp, enabled]);
 
 			const windows = data !== null && Array.isArray(data.windows) ? data.windows : [];
 			const monthly = windows.filter((window) => window.id === "monthly")[0] || null;
@@ -1605,20 +1743,23 @@ window.__ModuleLoader__.load({
 			// Collapsed (or rendered without the sidebar's `wide` share): a
 			// compact badge rather than rows that would have no room.
 			if (props?.wide !== true) {
+				const railTitle = error !== null
+					? t("usage.error", { msg: error })
+					: monthlyPercent === null ? t("usage.railFallback") : t("usage.railTitle", { pct: Math.round(monthlyPercent) });
 				return react_jsx_runtime.jsx("div", {
 					className: "ocgp-uw-rail",
-					title: error !== null
-						? t("usage.error", { msg: error })
-						: monthlyPercent === null ? t("usage.railFallback") : t("usage.railTitle", { pct: Math.round(monthlyPercent) }),
+					title: railTitle,
+					"aria-label": railTitle,
 					children: error !== null || monthlyPercent === null ? t("usage.railFallback") : Math.round(monthlyPercent) + "%"
 				});
 			}
 
 			const rows = windows.filter((window) => typeof window.percent === "number").map((window) => {
 				const percent = Math.max(0, Math.min(100, window.percent));
+				const pctRounded = Math.round(percent);
 				const hasReset = typeof window.resetsAt === "string" && window.resetsAt.length > 0;
 				const resetAt = hasReset ? new Date(window.resetsAt).getTime() : Number.NaN;
-				const countdown = Number.isFinite(resetAt) ? fmtDuration(resetAt - Date.now()) : null;
+				const countdown = Number.isFinite(resetAt) ? fmtDuration(resetAt - Date.now(), t) : null;
 				const labelKey = USAGE_WINDOW_LABELS[window.id];
 				const label = labelKey !== undefined
 					? t(labelKey)
@@ -1634,7 +1775,7 @@ window.__ModuleLoader__.load({
 							className: "ocgp-uw-label",
 							children: [
 								react_jsx_runtime.jsx("b", { children: label }),
-								react_jsx_runtime.jsx("b", { children: Math.round(percent) + "%" })
+								react_jsx_runtime.jsx("b", { children: t("usage.pctUsed", { pct: pctRounded }) })
 							]
 						}),
 						react_jsx_runtime.jsx("div", {
@@ -1642,6 +1783,11 @@ window.__ModuleLoader__.load({
 							children: [
 								react_jsx_runtime.jsx("div", {
 									className: "ocgp-uw-track",
+									role: "progressbar",
+									"aria-label": label,
+									"aria-valuemin": 0,
+									"aria-valuemax": 100,
+									"aria-valuenow": pctRounded,
 									children: react_jsx_runtime.jsx("div", {
 										className: "ocgp-uw-fill",
 										style: { width: percent.toFixed(1) + "%", background: usageFill(percent) }
@@ -1665,7 +1811,9 @@ window.__ModuleLoader__.load({
 					children: [
 						react_jsx_runtime.jsx("b", { children: t("usage.head") }),
 						react_jsx_runtime.jsx("button", {
+							type: "button",
 							className: "ocgp-uw-refresh",
+							disabled: loading,
 							onClick: () => {
 								// Refresh means "ask the gateway again", and the host
 								// cache is the only thing between the button and a
@@ -1679,9 +1827,12 @@ window.__ModuleLoader__.load({
 				})
 			];
 			if (error !== null) {
+				const errText = t("usage.error", { msg: error });
 				children.push(react_jsx_runtime.jsx("div", {
 					className: "ocgp-uw-err",
-					children: t("usage.error", { msg: error })
+					title: errText,
+					"aria-live": "polite",
+					children: errText
 				}));
 			} else if (data === null) {
 				children.push(react_jsx_runtime.jsx("div", {
@@ -1709,10 +1860,6 @@ window.__ModuleLoader__.load({
 			const t = ctx.locale.bind(NS);
 			const renderCard = (props) => {
 				const translate = typeof props?.t === "function" ? props.t : t;
-				// Bundle configuration currently requests only `page`, but returning a
-				// short summary makes this safe if a future Plugins page also asks for
-				// a compact view.
-				if (props?.view === "summary") return translate("desc");
 				return ModelsCard({ ...(props || {}), t: translate });
 			};
 			ctx.effect(() => {

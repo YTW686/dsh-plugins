@@ -378,8 +378,7 @@ test("refresh route writes the live list into the plugin's namespace", async (t)
 		async json() { return { data: [{ id: "deepseek-v4-flash" }, { id: "glm-5.3" }, { id: "union-alpha" }] }; }
 	}));
 	const { routes, updates } = host();
-	const res = response();
-	await routes.get("/dsh-opencode-go-plus/models-refresh").handler({}, res);
+	const res = await mutationRoute(routes, "/dsh-opencode-go-plus/models-refresh", {});
 	const body = JSON.parse(res.body);
 	assert.equal(body.ok, true);
 	assert.equal(body.total, 3);
@@ -392,13 +391,7 @@ test("refresh route writes the live list into the plugin's namespace", async (t)
 
 test("apply route writes exactly the picked ids into the plugin's namespace", async () => {
 	const { routes, updates } = host();
-	const res = response();
-	await routes.get("/dsh-opencode-go-plus/models-apply").handler({
-		on(ev, fn) {
-			if (ev === "data") fn(Buffer.from(JSON.stringify({ ids: ["deepseek-v4-flash", "union-alpha"] })));
-			if (ev === "end") fn();
-		}
-	}, res);
+	const res = await mutationRoute(routes, "/dsh-opencode-go-plus/models-apply", { ids: ["deepseek-v4-flash", "union-alpha"] });
 	const body = JSON.parse(res.body);
 	assert.equal(body.ok, true);
 	assert.deepEqual(body.models, ["deepseek-v4-flash", "union-alpha"]);
@@ -409,13 +402,7 @@ test("apply route writes exactly the picked ids into the plugin's namespace", as
 
 test("apply route accepts an empty selection and disables every model", async () => {
 	const { routes, updates } = host();
-	const res = response();
-	await routes.get("/dsh-opencode-go-plus/models-apply").handler({
-		on(ev, fn) {
-			if (ev === "data") fn(Buffer.from(JSON.stringify({ ids: [] })));
-			if (ev === "end") fn();
-		}
-	}, res);
+	const res = await mutationRoute(routes, "/dsh-opencode-go-plus/models-apply", { ids: [] });
 	assert.equal(res.statusCode, 200);
 	const body = JSON.parse(res.body);
 	assert.equal(body.ok, true);
@@ -428,13 +415,7 @@ test("apply route accepts an empty selection and disables every model", async ()
 
 test("apply route rejects a malformed ids field", async () => {
 	const { routes } = host();
-	const res = response();
-	await routes.get("/dsh-opencode-go-plus/models-apply").handler({
-		on(ev, fn) {
-			if (ev === "data") fn(Buffer.from(JSON.stringify({ ids: "omen-alpha" })));
-			if (ev === "end") fn();
-		}
-	}, res);
+	const res = await mutationRoute(routes, "/dsh-opencode-go-plus/models-apply", { ids: "omen-alpha" });
 	assert.equal(res.statusCode, 400);
 	assert.match(JSON.parse(res.body).error, /ids must be an array/);
 });
@@ -453,13 +434,7 @@ test("every directly used service is declared in inject", async (t) => {
 		async json() { return { data: [{ id: "omen-alpha" }] }; }
 	}));
 	const { routes, commands, updates } = host();
-	const res = response();
-	await routes.get("/dsh-opencode-go-plus/models-apply").handler({
-		on(ev, fn) {
-			if (ev === "data") fn(Buffer.from(JSON.stringify({ ids: ["omen-alpha"] })));
-			if (ev === "end") fn();
-		}
-	}, res);
+	const res = await mutationRoute(routes, "/dsh-opencode-go-plus/models-apply", { ids: ["omen-alpha"] });
 	assert.equal(updates.length, 1); // ctx.settings.update reached via the declared service
 	const result = await commands.get("opencode-go-plus-refresh").handler();
 	assert.equal(result.kind, "success"); // ctx.settings.get("locale") reached the same way
@@ -732,23 +707,25 @@ test("cordis inject guard: apply, every route and the command touch only declare
 		}
 	});
 	apply(ctx);
-	const req = (body) => ({
+	const req = (body, method = body === undefined ? "GET" : "POST") => ({
+		method,
+		headers: method === "POST" ? { "content-type": "application/json" } : {},
 		on(ev, fn) {
 			if (ev === "data" && body !== undefined) fn(Buffer.from(JSON.stringify(body)));
 			if (ev === "end") fn();
 		}
 	});
-	for (const [path, body] of [
-		["/dsh-opencode-go-plus/models-info", undefined],
-		["/dsh-opencode-go-plus/models-refresh", undefined],
-		["/dsh-opencode-go-plus/models-check", undefined],
-		["/dsh-opencode-go-plus/models-apply", { ids: ["omen-alpha"] }],
-		["/dsh-opencode-go-plus/config", undefined],
-		["/dsh-opencode-go-plus/config", { baseURL: "https://example.test/v1" }],
-		["/dsh-opencode-go-plus/test", undefined]
+	for (const [path, body, method] of [
+		["/dsh-opencode-go-plus/models-info", undefined, "GET"],
+		["/dsh-opencode-go-plus/models-refresh", {}, "POST"],
+		["/dsh-opencode-go-plus/models-check", {}, "POST"],
+		["/dsh-opencode-go-plus/models-apply", { ids: ["omen-alpha"] }, "POST"],
+		["/dsh-opencode-go-plus/config", undefined, "GET"],
+		["/dsh-opencode-go-plus/config", { baseURL: "https://example.test/v1" }, "POST"],
+		["/dsh-opencode-go-plus/test", {}, "POST"]
 	]) {
 		const res = response();
-		await routes.get(path).handler(req(body), res);
+		await routes.get(path).handler(req(body, method), res);
 		assert.notEqual(res.statusCode, 500, `${path} failed: ${res.body}`);
 	}
 	const result = await commands.get("opencode-go-plus-refresh").handler();
@@ -770,6 +747,7 @@ test("config route reads and writes baseURL plus the key via credentials", async
 	const setRes = response();
 	await routes.get("/dsh-opencode-go-plus/config").handler({
 		method: "POST",
+		headers: { "content-type": "application/json" },
 		on(ev, fn) {
 			if (ev === "data") fn(Buffer.from(JSON.stringify({ baseURL: "  https://relay.example.net/v1  ", apiKey: "  sk-test  " })));
 			if (ev === "end") fn();
@@ -794,6 +772,7 @@ test("DSH 0.1.7 starts without installSection/get and persists ordinary Loader C
 	const configRes = response();
 	await routes.get("/dsh-opencode-go-plus/config").handler({
 		method: "POST",
+		headers: { "content-type": "application/json" },
 		on(ev, fn) {
 			if (ev === "data") fn(Buffer.from(JSON.stringify({ baseURL: "https://modern.example/v1" })));
 			if (ev === "end") fn();
@@ -803,13 +782,7 @@ test("DSH 0.1.7 starts without installSection/get and persists ordinary Loader C
 	assert.equal(JSON.parse(configRes.body).baseURL, "https://modern.example/v1");
 	assert.equal(configEdits.at(-1).baseURL, "https://modern.example/v1");
 
-	const modelsRes = response();
-	await routes.get("/dsh-opencode-go-plus/models-apply").handler({
-		on(ev, fn) {
-			if (ev === "data") fn(Buffer.from(JSON.stringify({ ids: [] })));
-			if (ev === "end") fn();
-		}
-	}, modelsRes);
+	const modelsRes = await mutationRoute(routes, "/dsh-opencode-go-plus/models-apply", { ids: [] });
 	assert.equal(modelsRes.statusCode, 200);
 	assert.equal(configEdits.at(-1).baseURL, "https://modern.example/v1", "later edits preserve the current profile config");
 	assert.equal(configEdits.at(-1).modelSource, "selected");
@@ -824,6 +797,7 @@ test("config route refuses a malformed baseURL and a bad key ref", async () => {
 		const res = response();
 		await routes.get("/dsh-opencode-go-plus/config").handler({
 			method: "POST",
+			headers: { "content-type": "application/json" },
 			on(ev, fn) {
 				if (ev === "data") fn(Buffer.from(JSON.stringify(payload)));
 				if (ev === "end") fn();
@@ -852,8 +826,7 @@ test("the connection test rejects a bad key instead of trusting the model listin
 		};
 	});
 	const rejected = host();
-	const rejectedRes = response();
-	await rejected.routes.get("/dsh-opencode-go-plus/test").handler({}, rejectedRes);
+	const rejectedRes = await mutationRoute(rejected.routes, "/dsh-opencode-go-plus/test", {});
 	assert.equal(rejectedRes.statusCode, 502);
 	const rejectedBody = JSON.parse(rejectedRes.body);
 	assert.equal(rejectedBody.ok, false);
@@ -877,8 +850,7 @@ test("the connection test rejects a bad key instead of trusting the model listin
 		};
 	});
 	const accepted = host();
-	const acceptedRes = response();
-	await accepted.routes.get("/dsh-opencode-go-plus/test").handler({}, acceptedRes);
+	const acceptedRes = await mutationRoute(accepted.routes, "/dsh-opencode-go-plus/test", {});
 	const acceptedBody = JSON.parse(acceptedRes.body);
 	assert.equal(acceptedBody.ok, true, "a 400 that is not an auth failure means the key passed");
 	assert.equal(Array.isArray(acceptedBody.checks), true);
@@ -904,8 +876,7 @@ test("a 403 model block is not reported as a rejected credential", async (t) => 
 		};
 	});
 	const { routes } = host();
-	const res = response();
-	await routes.get("/dsh-opencode-go-plus/test").handler({}, res);
+	const res = await mutationRoute(routes, "/dsh-opencode-go-plus/test", {});
 	const body = JSON.parse(res.body);
 	assert.equal(body.ok, true, "a 403 is a model block, not a credential failure");
 	assert.ok(body.checks.length > 0, "expected at least one probe");
@@ -938,6 +909,7 @@ test("the connection test probes the field values, not the saved ones", async (t
 	const res = response();
 	await routes.get("/dsh-opencode-go-plus/test").handler({
 		method: "POST",
+		headers: { "content-type": "application/json" },
 		on(ev, fn) {
 			if (ev === "data") fn(Buffer.from(JSON.stringify({ baseURL: "https://draft.example.net/v1", apiKey: "sk-typed" })));
 			if (ev === "end") fn();
@@ -975,6 +947,7 @@ test("an empty key field reuses the stored credential when testing", async (t) =
 	const res = response();
 	await routes.get("/dsh-opencode-go-plus/test").handler({
 		method: "POST",
+		headers: { "content-type": "application/json" },
 		on(ev, fn) {
 			if (ev === "data") fn(Buffer.from(JSON.stringify({ baseURL: "https://draft.example.net/v1", apiKey: "" })));
 			if (ev === "end") fn();
@@ -991,6 +964,7 @@ test("an empty key field reuses the stored credential when testing", async (t) =
 	const wsRes = response();
 	await routes.get("/dsh-opencode-go-plus/test").handler({
 		method: "POST",
+		headers: { "content-type": "application/json" },
 		on(ev, fn) {
 			if (ev === "data") fn(Buffer.from(JSON.stringify({ baseURL: "https://draft.example.net/v1", apiKey: "   " })));
 			if (ev === "end") fn();
@@ -1010,8 +984,7 @@ test("the connection test probes every protocol the configuration uses", async (
 	});
 	// union-alpha is the anthropic-wire model; the rest are openai-compatible
 	const { routes } = host({ models: [{ id: "glm-5.3-flash" }, { id: "union-alpha" }] });
-	const res = response();
-	await routes.get("/dsh-opencode-go-plus/test").handler({}, res);
+	const res = await mutationRoute(routes, "/dsh-opencode-go-plus/test", {});
 	const body = JSON.parse(res.body);
 	assert.equal(body.ok, true);
 	assert.equal(body.checks.length, 2, "one probe per wire protocol in use");
@@ -1158,8 +1131,7 @@ test("models-check probes every enabled model and separates retired from blocked
 			{ id: "muse-spark-1.3-contributor", api: "openai-responses" }
 		]
 	});
-	const res = response();
-	await routes.get("/dsh-opencode-go-plus/models-check").handler({}, res);
+	const res = await mutationRoute(routes, "/dsh-opencode-go-plus/models-check", {});
 	const body = JSON.parse(res.body);
 	assert.equal(body.ok, true);
 	assert.equal(body.checked, 3, "every enabled model is probed, not one per wire");
@@ -1195,8 +1167,9 @@ function createCardRuntime() {
 			const previous = entry.effectSlots[slot];
 			if (previous !== undefined && sameDeps(previous.deps, next.deps)) continue;
 			if (typeof previous?.cleanup === "function") previous.cleanup();
-			const cleanup = next.fn();
-			entry.effectSlots[slot] = { deps: next.deps, cleanup };
+			const record = { deps: next.deps, cleanup: undefined };
+			entry.effectSlots[slot] = record;
+			record.cleanup = next.fn();
 		}
 		entry.pending = [];
 	};
@@ -1515,13 +1488,7 @@ function listingMock(t) {
 }
 
 function postRoute(routes, path, body) {
-	const res = response();
-	return routes.get(path).handler({
-		on(ev, fn) {
-			if (ev === "data") fn(Buffer.from(JSON.stringify(body)));
-			if (ev === "end") fn();
-		}
-	}, res).then(() => res);
+	return mutationRoute(routes, path, body);
 }
 
 test("a conflicting route is also reported in the log, not only on the card", async (t) => {
@@ -2167,6 +2134,7 @@ test("the usage route is a hard off: no gateway call when showUsage is false", a
 	const patch = response();
 	await routes.get("/dsh-opencode-go-plus/config").handler({
 		method: "POST",
+		headers: { "content-type": "application/json" },
 		on(ev, fn) {
 			if (ev === "data") fn(Buffer.from(JSON.stringify({ showUsage: false })));
 			if (ev === "end") fn();
@@ -2329,7 +2297,7 @@ test("the sidebar widget draws one row per window with a countdown", async () =>
 	try {
 		const labels = pair.widgetRows();
 		// every window is a labelled progress row, shortest reset first
-		assert.deepEqual(labels, ["Rolling (5h) 12%", "Weekly 4%", "Monthly 22%"]);
+		assert.deepEqual(labels, ["Rolling (5h) 12% used", "Weekly 4% used", "Monthly 22% used"]);
 		// a reset instant reads as a countdown; the exact local date is one hover away
 		const hovers = findAll(pair.widget.tree, (node) => node.type === "span" && typeof node.props?.title === "string");
 		assert.equal(hovers.length, 1, "only the window with a reset schedules a countdown");
@@ -3009,5 +2977,65 @@ test("the card renders a password key input only for custom relay URLs", async (
 		assert.equal(keyInputs.length, 0, "official gateway must hide the legacy API key input");
 	} finally {
 		card.restoreFetch();
+	}
+});
+
+test("client dictionaries have zero unused keys", async () => {
+	const source = await readFile(new URL("../lib/client.js", import.meta.url), "utf8");
+	let registration;
+	vm.runInNewContext(source, { window: { __ModuleLoader__: { load(value) { registration = value; } } }, document: { querySelector() { return {}; } } });
+	const dictionaries = registration.factory(() => ({})).dictionaries;
+	for (const key of Object.keys(dictionaries.en)) {
+		if (key.startsWith("usage.status.")) continue;
+		const literalRef = source.includes(`"${key}"`);
+		const interpolated = key === "login.expired" || key === "login.denied"
+			|| key === "usage.rolling" || key === "usage.weekly" || key === "usage.monthly";
+		assert.ok(literalRef || interpolated, `unused dictionary key "${key}" in client.js`);
+	}
+});
+
+test("pending sign-in renders selectable code with a Copy button", async () => {
+	const card = await mountCardWithCandidates({ candidates: CANDIDATES, configured: ["glm-5.3-flash"] });
+	try {
+		buttonByLabel(card.tree, "Sign in to OpenCode").props.onClick();
+		await settle();
+		const codeEl = findAll(card.tree, (node) => node.type === "code" && node.props?.className === "ocgp-code")[0];
+		assert.ok(codeEl, "expected selectable <code> element for the device code");
+		assert.equal(codeEl.props.children, "ABCD-EFGH");
+		assert.ok(buttonByLabel(card.tree, "Copy"), "expected Copy button next to device code");
+	} finally {
+		if (typeof card.unmount === "function") card.unmount();
+		card.restoreFetch();
+	}
+});
+
+test("disabling the sidebar usage widget stops polling", async () => {
+	const pair = await mountUsagePair();
+	try {
+		pair.usageToggle().props.onChange({ target: { checked: false } });
+		await settle();
+		const callsAfterDisable = pair.calls.filter((call) => call.url.endsWith("/usage")).length;
+		await settle();
+		const callsLater = pair.calls.filter((call) => call.url.endsWith("/usage")).length;
+		assert.equal(callsLater, callsAfterDisable, "disabled usage widget must not start new polls");
+	} finally {
+		pair.dispose();
+	}
+});
+
+test("mutation routes reject non-POST or non-JSON requests", async () => {
+	const { routes } = host();
+	for (const path of [
+		"/dsh-opencode-go-plus/remove-route",
+		"/dsh-opencode-go-plus/test",
+		"/dsh-opencode-go-plus/models-refresh",
+		"/dsh-opencode-go-plus/models-check",
+		"/dsh-opencode-go-plus/models-apply"
+	]) {
+		const res = response();
+		await routes.get(path).handler({ method: "GET", headers: {} }, res);
+		assert.notEqual(res.statusCode, 200, `${path} should reject GET`);
+		const body = JSON.parse(res.body);
+		assert.equal(body.ok, false);
 	}
 });

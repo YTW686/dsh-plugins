@@ -70,7 +70,11 @@ function makeHost({ config = {}, credential = "user_test" } = {}) {
 		commands: { register: (command) => commands.set(command.name, command) },
 		logger: { warn: () => {}, error: () => {}, info: () => {} },
 		effect: (fn) => { effects.push(fn); try { fn(); } catch { /* route registration is what matters */ } return noop; },
-		get: (name) => (name === "credentials" ? { resolve: async () => ({ value: credential }), set: async () => {} } : undefined),
+		get: (name) => (name === "credentials" ? {
+			resolve: async () => (credential ? { value: credential } : undefined),
+			set: async (_ref, val) => { credential = val; },
+			unset: async () => { credential = null; }
+		} : undefined),
 		fiber: undefined
 	};
 	apply(ctx, configuration(config));
@@ -116,6 +120,10 @@ test("the plugin mounts its routes, command and adapter", async () => {
 		assert.deepEqual([...host.routes.keys()].sort(), [
 			"/dsh-commandcode-plus/client.js",
 			"/dsh-commandcode-plus/config",
+			"/dsh-commandcode-plus/login/cancel",
+			"/dsh-commandcode-plus/login/start",
+			"/dsh-commandcode-plus/login/status",
+			"/dsh-commandcode-plus/logout",
 			"/dsh-commandcode-plus/models-apply",
 			"/dsh-commandcode-plus/models-check",
 			"/dsh-commandcode-plus/models-info",
@@ -124,7 +132,7 @@ test("the plugin mounts its routes, command and adapter", async () => {
 			"/dsh-commandcode-plus/test",
 			"/dsh-commandcode-plus/usage"
 		]);
-		assert.deepEqual([...host.commands.keys()], ["commandcode-plus-refresh"]);
+		assert.deepEqual([...host.commands.keys()], ["commandcode-plus-refresh", "commandcode-plus-usage"]);
 		assert.deepEqual(host.registrations[0].route, ["commandcode-plus"]);
 	} finally {
 		host.restore();
@@ -221,6 +229,37 @@ test("the config route round-trips the new settings and applies a model selectio
 		assert.equal(written.patch.models[0].id, "claude-sonnet-5");
 		// the stored entry is self-sufficient: it keeps the wire protocol
 		assert.equal(written.patch.models[0].api, "anthropic-messages");
+	} finally {
+		host.restore();
+	}
+});
+
+test("usage route never caches upstream failure responses and logout clears credentials", async () => {
+	const host = makeHost({ credential: "cmd_initial" });
+	try {
+		const previousFetch = globalThis.fetch;
+		let attempts = 0;
+		globalThis.fetch = async (url, init) => {
+			if (String(url).includes("/alpha/")) {
+				attempts += 1;
+				return new Response("upstream down", { status: 503 });
+			}
+			return previousFetch(url, init);
+		};
+		const fail1 = await callRoute(host, "/dsh-commandcode-plus/usage");
+		assert.equal(fail1.status, 502);
+		assert.equal(fail1.json.ok, false);
+		const countAfterFirst = attempts;
+
+		// Must re-hit upstream rather than caching a failure.
+		const fail2 = await callRoute(host, "/dsh-commandcode-plus/usage");
+		assert.equal(fail2.status, 502);
+		assert.ok(attempts > countAfterFirst);
+
+		const loggedOut = await callRoute(host, "/dsh-commandcode-plus/logout", {});
+		assert.equal(loggedOut.status, 200);
+		assert.equal(loggedOut.json.signedIn, false);
+		assert.equal(loggedOut.json.keyConfigured, false);
 	} finally {
 		host.restore();
 	}

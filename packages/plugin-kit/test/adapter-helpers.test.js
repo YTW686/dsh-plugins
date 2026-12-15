@@ -79,3 +79,21 @@ test("requestOutputCap and effortLabel apply expected clamps and localization", 
 	assert.equal(effortLabel("high", "en"), "High");
 	assert.equal(effortLabel("custom", "en"), "custom");
 });
+
+import { buildResolvedModelInfo, buildRetryPolicy } from "../lib/adapter-helpers.js";
+
+test("buildRetryPolicy and buildResolvedModelInfo construct adapter payloads", () => {
+	const policy = buildRetryPolicy(5, ["STREAM_CLOSED"]);
+	assert.equal(policy.maxRetries, 5);
+	assert.ok(policy.retryableCodes.includes("STREAM_CLOSED"));
+	const info = buildResolvedModelInfo({
+		provider: "demo-plus",
+		id: "m1",
+		resolved: { name: "Model 1", reasoning: true, efforts: ["low", "high"], input: ["text", "image"] },
+		config: { defaultContextWindow: 128000, defaultMaxTokens: 16384 },
+		locale: "en"
+	});
+	assert.equal(info.context.contextWindow, 128000);
+	assert.equal(info.reasoning.efforts.length, 3);
+	assert.equal(info.reasoning.defaultEffort, "high");
+});

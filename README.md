@@ -1,17 +1,46 @@
 # dsh-plugins
 
-Monorepo for standalone `dsh-*-plus` DeepSeek Harness (DSH) LLM plugins and their shared compatibility/wire foundation.
+Standalone `dsh-*-plus` LLM plugins for **DeepSeek Harness (DSH)** and their shared compatibility/wire foundation [`@yumusb/dsh-plugin-kit`](https://github.com/yumusb/dsh-plugins/tree/main/packages/plugin-kit#readme).
 
-## Packages
+Unlike DSH's built-in `llm-pi-ai` routes (which read frozen package-bundled model lists and lock an entire route to one wire protocol), every `dsh-*-plus` plugin owns its route outright, resolves each model's wire protocol dynamically, stays live-synced with upstream catalogs, and includes built-in sidebar quota widgets and browser sign-in flows.
+
+## Plugins at a Glance
+
+| Plugin | Authentication | Wire Protocols | Sidebar Usage Widget | Chat Commands | Documentation |
+| --- | --- | --- | --- | --- | --- |
+| [`dsh-commandcode-plus`](https://www.npmjs.com/package/dsh-commandcode-plus) | Command Code Studio browser sign-in + API key | Provider API (Chat Completions, Anthropic Messages, Responses) + Alpha CLI channel | Rolling / 7d / monthly bars | `/commandcode-plus-refresh`, `/commandcode-plus-usage` | [EN](https://github.com/yumusb/dsh-plugins/blob/main/packages/commandcode-plus/README.md) · [中文](https://github.com/yumusb/dsh-plugins/blob/main/packages/commandcode-plus/README.zh.md) |
+| [`dsh-opencode-go-plus`](https://www.npmjs.com/package/dsh-opencode-go-plus) | OpenCode Console OAuth device flow (multi-workspace) + legacy key | Chat Completions, Anthropic Messages, Responses | Rolling (5h) / weekly / monthly bars | `/opencode-go-plus-refresh`, `/opencode-go-plus-usage` | [EN](https://github.com/yumusb/dsh-plugins/blob/main/packages/opencode-go-plus/README.md) · [中文](https://github.com/yumusb/dsh-plugins/blob/main/packages/opencode-go-plus/README.zh.md) |
+| [`dsh-opendesign-plus`](https://www.npmjs.com/package/dsh-opendesign-plus) | OpenDesign device sign-in (control + runtime keys) | Chat Completions, Anthropic Messages, Responses | Rolling windows + 1-click reset cards | `/opendesign-plus-refresh`, `/opendesign-plus-usage` | [EN](https://github.com/yumusb/dsh-plugins/blob/main/packages/opendesign-plus/README.md) · [中文](https://github.com/yumusb/dsh-plugins/blob/main/packages/opendesign-plus/README.zh.md) |
+
+Supported DSH host range across all plugins: `>=0.1.0-rc.8 <0.4.0-0` on Node.js ≥ 22.19.0.
+
+## Quick Install
+
+Install any plugin via DSH UI (**Settings → Plugins → Add plugin**) or DSH CLI:
+
+```bash
+# Command Code Plus
+dsh plugin --profile desktop add dsh-commandcode-plus
+
+# OpenCode GO Plus
+dsh plugin --profile desktop add dsh-opencode-go-plus
+
+# OpenDesign Plus
+dsh plugin --profile desktop add dsh-opendesign-plus
+```
+
+Restart DSH after installation so the plugin bundle and sidebar widget load.
+
+## Workspace Packages
 
 | Directory | npm Package | Purpose |
 | --- | --- | --- |
-| `packages/plugin-kit` | `@yumusb/dsh-plugin-kit` | Shared DSH host compat layer, `@earendil-works/pi-ai` wire adapter helpers, host/bundle helpers, and manifest assertions |
-| `packages/commandcode-plus` | `dsh-commandcode-plus` | Standalone Command Code LlmAdapter (Provider API + Alpha CLI transport + plan usage widget) |
-| `packages/opencode-go-plus` | `dsh-opencode-go-plus` | Standalone OpenCode GO LlmAdapter (per-model wire protocol + plan usage widget) |
-| `packages/opendesign-plus` | `dsh-opendesign-plus` | Standalone OpenDesign LlmAdapter (live catalog + device sign-in + quota/reset cards) |
+| `packages/plugin-kit` | [`@yumusb/dsh-plugin-kit`](https://www.npmjs.com/package/@yumusb/dsh-plugin-kit) | Shared DSH host compat layer, `config-schema`, `catalog`, `modelsdev`, `adapter-helpers`, `pi-wire`, `host-helpers`, and `testing` |
+| `packages/commandcode-plus` | [`dsh-commandcode-plus`](https://www.npmjs.com/package/dsh-commandcode-plus) | Standalone Command Code adapter |
+| `packages/opencode-go-plus` | [`dsh-opencode-go-plus`](https://www.npmjs.com/package/dsh-opencode-go-plus) | Standalone OpenCode GO adapter |
+| `packages/opendesign-plus` | [`dsh-opendesign-plus`](https://www.npmjs.com/package/dsh-opendesign-plus) | Standalone OpenDesign adapter |
 
-## Daily Workflow
+## Development & Release Workflow
 
 ```bash
 # Install workspace dependencies
@@ -24,12 +53,9 @@ pnpm test
 pnpm pack:check
 ```
 
-### When DSH introduces a breaking host change
+- When DSH changes a host interface, fix the shim once in `packages/plugin-kit` and run `pnpm test` across all plugins.
+- Release management uses Changesets (`pnpm changeset`) and GitHub Actions OIDC Trusted Publishing (`release.yml`). See [docs/RELEASE.md](https://github.com/yumusb/dsh-plugins/blob/main/docs/RELEASE.md).
 
-1. Fix the compatibility shim or wire/adapter helper once in `packages/plugin-kit`.
-2. Run `pnpm test` at the repo root to verify all plugins immediately against the workspace-linked `@yumusb/dsh-plugin-kit`.
-3. Record a changeset (`pnpm changeset`) and push to `main`; the Release workflow opens/updates the Version Packages PR and publishes updated packages via npm Trusted Publishing (OIDC).
+## License
 
-### Adding a new plugin
-
-Create `packages/<plugin-name>` with `"@yumusb/dsh-plugin-kit": "workspace:^"`, re-export `@yumusb/dsh-plugin-kit/compat` and `@yumusb/dsh-plugin-kit/pi-wire`, and add a `plugin-metadata.test.js` calling `assertDshPluginManifest` from `@yumusb/dsh-plugin-kit/testing`.
+MIT

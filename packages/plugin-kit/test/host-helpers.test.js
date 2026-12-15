@@ -39,3 +39,75 @@ test("injectGraphRow inserts once and escapes <", () => {
 	const twice = injectGraphRow(once, { id: "my-plugin", url: "/my-plugin/client.js?rev=1", rev: "<tag>" });
 	assert.equal(twice, once);
 });
+
+import {
+	availabilityOf,
+	completionPath,
+	createConflictReporter,
+	findConflictingRoutes,
+	jsonResponse,
+	mapLimit,
+	probeBody,
+	removeConflictingRoute,
+	uiLocale
+} from "../lib/host-helpers.js";
+
+test("uiLocale, jsonResponse, mapLimit, and probe helpers work consistently", async () => {
+	assert.equal(uiLocale({ settings: { get: () => ({ preference: "en" }) } }), "en");
+	assert.equal(uiLocale({ settings: { get: () => undefined } }), "zh");
+	const headers = {};
+	jsonResponse({ setHeader(k, v) { headers[k] = v; } });
+	assert.equal(headers["content-type"], "application/json; charset=utf-8");
+	assert.equal(headers["cache-control"], "no-store");
+
+	const out = await mapLimit([1, 2, 3, 4], 2, async (n) => n * 10);
+	assert.deepEqual(out, [10, 20, 30, 40]);
+
+	assert.equal(completionPath("anthropic-messages"), "messages");
+	assert.equal(completionPath("openai-responses"), "responses");
+	assert.equal(completionPath("openai-completions"), "chat/completions");
+	assert.deepEqual(probeBody("openai-responses", "gpt"), { model: "gpt", max_output_tokens: 1, input: [] });
+	assert.equal(availabilityOf(400, "Model not found", false), "unavailable");
+	assert.equal(availabilityOf(403, "Policy block", false), "blocked");
+	assert.equal(availabilityOf(400, "messages must not be empty", false), "available");
+	assert.equal(availabilityOf(401, "unauthorized", true), "unknown");
+});
+
+test("findConflictingRoutes, reportConflicts, and removeConflictingRoute coordinate cleanly", async () => {
+	const userSections = {
+		"llm-pi-ai": { providers: { "opencode-go": { apiKeyEnv: "K" } } }
+	};
+	const warnings = [];
+	const ctx = {
+		llm: {
+			listConfigurableProviders: () => [
+				{ provider: "opencode-go", settingsNs: "llm-pi-ai", settingsPath: ["providers", "opencode-go"] },
+				{ provider: "unrelated", settingsNs: "llm-pi-ai", settingsPath: ["providers", "unrelated"] }
+			]
+		},
+		settings: {
+			describe: () => [
+				{ ns: "llm-pi-ai", revision: 1, user: userSections["llm-pi-ai"], value: userSections["llm-pi-ai"] },
+				{ ns: "agent-default-model", revision: 1, value: { provider: "opencode-go-plus" } }
+			],
+			async replace(ns, next) { userSections[ns] = next; }
+		},
+		logger: { warn: (msg) => warnings.push(msg) }
+	};
+	const found = findConflictingRoutes(ctx, { ns: "dsh-opencode-go-plus", servicePrefix: "opencode-go" });
+	assert.equal(found.length, 1);
+	const report = createConflictReporter(ctx, { ns: "dsh-opencode-go-plus", servicePrefix: "opencode-go", serviceLabel: "OpenCode GO" });
+	report();
+	report();
+	assert.equal(warnings.length, 1);
+
+	const res = await removeConflictingRoute(ctx, {
+		ns: "dsh-opencode-go-plus",
+		servicePrefix: "opencode-go",
+		serviceLabel: "OpenCode GO",
+		ownRoute: "opencode-go-plus",
+		settingsNs: "llm-pi-ai",
+		settingsPath: ["providers", "opencode-go"]
+	});
+	assert.equal(res.remaining.length, 0);
+});
