@@ -1,5 +1,20 @@
 # dsh-opencode-go-plus
 
+## 1.4.0
+
+### Minor Changes
+
+- 5abf75e: Align the shared plugin capabilities where each provider supports them: add OpenDesign per-model availability checking and duplicate-route cleanup, add inline usage previews with refresh to the Command Code and OpenCode GO cards, and make OpenDesign's `showUsage: false` a true host-side off switch so neither quota nor reset-card reads run in the background. Usage panels poll while visible, share refreshes with their sidebar widgets, and host quota reads coalesce in-flight requests; availability checks distinguish retired, restricted, and unverified models. The plugin kit gains alias-prefix conflict matching.
+
+### Patch Changes
+
+- 5abf75e: Unify all three plugin settings cards on one shared, theme-token-based stylesheet and a single Account → Connection → Usage → Models layout with consistent section headings, fields, buttons, status lines, model rows, and sidebar-usage controls. Export the canonical card theme from `@yumusb/dsh-plugin-kit/client-theme` and add `pnpm sync:ui` plus parity tests so the embedded client CSS cannot drift.
+- 5abf75e: Unify the sidebar usage widgets on the shared client theme: common footer shell, header/refresh control, quota row typography, 5px progress track, countdown placement, note/error hierarchy, and 36px rail badge with warn/critical thresholds. Command Code plan footer and OpenDesign reset-card controls follow the same visual system while keeping provider-specific data.
+- Updated dependencies [5abf75e]
+- Updated dependencies [5abf75e]
+- Updated dependencies [5abf75e]
+  - @yumusb/dsh-plugin-kit@0.3.0
+
 ## 1.3.1
 
 ### Patch Changes
