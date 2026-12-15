@@ -936,7 +936,7 @@ window.__ModuleLoader__.load({
 					inFlight = false;
 					if (!alive || !json || json.ok !== true) return;
 					const current = loginStateRef.current;
-					if (current !== null && (current.state === "pending" || current.state === "approved" || current.accountConfigured === true)) return;
+					if (current !== null && (current.state === "pending" || current.state === "approved")) return;
 					if (json.state !== "approved" && json.accountConfigured !== true) return;
 					setLoginState(json);
 					setPopupBlocked(false);

@@ -502,8 +502,12 @@ test("approving login survives a slow initial load and refreshes the card immedi
 		accountEmail: phase === "approved" ? "user@example.com" : ""
 	});
 	const info = () => ({ ok: true, modelSource: "catalog", fromCatalog: true, served: [], configured: [], candidates: [], conflicts: [] });
+	// Simulate the host plugin being re-applied after credentials + settings
+	// were stored: its in-memory device-flow state resets to idle, while
+	// credentials remain configured. The pending poll therefore sees idle
+	// (not approved); recovery must come from the idle reconcile path.
 	const loginStatus = () => phase === "approved"
-		? { ok: true, state: "approved", error: null, account: { email: "user@example.com", uid: "u1" }, workspaceId: "w1", accountConfigured: true }
+		? { ok: true, state: "idle", error: null, account: null, workspaceId: null, accountConfigured: true, accountEmail: "user@example.com" }
 		: { ok: true, state: phase, error: null, account: null, workspaceId: null, accountConfigured: false };
 	const reply = (body) => ({ ok: true, status: 200, json: async () => body });
 	const fetchImpl = async (url, init) => {
