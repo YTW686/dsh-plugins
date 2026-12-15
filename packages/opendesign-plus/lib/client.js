@@ -588,7 +588,9 @@ window.__ModuleLoader__.load({
 			const loadSeqRef = react.useRef(0);
 			const usageSeqRef = react.useRef(0);
 			const checkSeqRef = react.useRef(0);
+			const loginStateRef = react.useRef(null);
 			const [, setUsageClock] = react.useState(0);
+			loginStateRef.current = loginState;
 
 			react.useEffect(() => () => {
 				if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
@@ -919,6 +921,50 @@ window.__ModuleLoader__.load({
 				// eslint-disable-next-line react-hooks/exhaustive-deps
 			}, [loginPhase, loginCode]);
 
+			// Recovery path for a missed approval / renderer state reset: while
+			// the card is idle, reconcile with the host on mount and whenever the
+			// window regains focus or becomes visible again.
+			react.useEffect(() => {
+				if (loginPhase === "pending" || loginPhase === "approved") return undefined;
+				let alive = true;
+				let inFlight = false;
+				const reconcile = async () => {
+					if (!alive || inFlight) return;
+					if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+					inFlight = true;
+					const { json } = await requestJson(API.loginStatus);
+					inFlight = false;
+					if (!alive || !json || json.ok !== true) return;
+					const current = loginStateRef.current;
+					if (current !== null && (current.state === "pending" || current.state === "approved" || current.accountConfigured === true)) return;
+					if (json.state !== "approved" && json.accountConfigured !== true) return;
+					setLoginState(json);
+					setPopupBlocked(false);
+					const email = (json.account && json.account.email) || (typeof json.accountEmail === "string" ? json.accountEmail : "");
+					if (email.length > 0) setLoginLine({ kind: "ok", text: interpolate(t("login.approved"), { email: interpolate(t("login.email"), { email }) }) });
+					await loadAll({ resetPicks: false, forceInfo: false });
+					announceUsageRefresh();
+				};
+				void reconcile();
+				const onVisible = () => { void reconcile(); };
+				if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+					document.addEventListener("visibilitychange", onVisible);
+				}
+				if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+					window.addEventListener("focus", onVisible);
+				}
+				return () => {
+					alive = false;
+					if (typeof document !== "undefined" && typeof document.removeEventListener === "function") {
+						document.removeEventListener("visibilitychange", onVisible);
+					}
+					if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {
+						window.removeEventListener("focus", onVisible);
+					}
+				};
+				// eslint-disable-next-line react-hooks/exhaustive-deps
+			}, [loginPhase]);
+
 			const test = async () => {
 				setBusy("test");
 				setError(null);
@@ -1210,7 +1256,7 @@ window.__ModuleLoader__.load({
 			const accountEmail = (loginState !== null && loginState.state === "approved" && loginState.account && loginState.account.email)
 				|| (config !== null && typeof config.accountEmail === "string" ? config.accountEmail : "")
 				|| "";
-			const signedIn = (loginState !== null && loginState.state === "approved") || (config !== null && config.accountConfigured === true);
+			const signedIn = (loginState !== null && (loginState.state === "approved" || loginState.accountConfigured === true || loginState.signedIn === true)) || (config !== null && config.accountConfigured === true);
 			const loginEmailText = accountEmail.length > 0 ? interpolate(t("login.email"), { email: accountEmail }) : "";
 			const enabledCount = info !== null && Array.isArray(info.served) ? info.served.length : null;
 			const hasConfiguredModels = info !== null && Array.isArray(info.configured) && info.configured.length > 0;
