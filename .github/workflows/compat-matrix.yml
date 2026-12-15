@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        dsh: ["0.2.1-rc.2", "0.3.0-rc.2", "latest"]
+        dsh: ["0.2.1-rc.2", "0.3.0-rc.2", "next"]
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -29,8 +29,8 @@ jobs:
       - name: Swap DSH overrides to ${{ matrix.dsh }} and install
         run: |
           TARGET="${{ matrix.dsh }}"
-          if [ "$TARGET" = "latest" ]; then
-            TARGET="$(npm view @deepseek-ai/dsh-llm version)"
+          if [ "$TARGET" = "next" ] || [ "$TARGET" = "alpha" ] || [ "$TARGET" = "latest" ]; then
+            TARGET="$(npm view @deepseek-ai/dsh-llm "dist-tags.${TARGET}")"
           fi
           echo "Testing against @deepseek-ai/dsh-*@${TARGET}"
           node -e '
