@@ -92,9 +92,9 @@ window.__ModuleLoader__.load({
 			"models.selected": "当前仅提供所选模型；取消全部勾选即可停用。",
 			"models.none": "还没有可用模型：完成上方「OpenDesign 账号登录」后点「刷新列表」。",
 			"models.noMatch": "没有匹配的模型。",
-			"models.count": "{picked} / {total} 个已选",
-			"models.countVisible": "{picked} / {total} 个已选 · 显示 {visible}",
-			"models.search": "搜索模型…",
+			"models.count": "已选 {picked} / {total}",
+			"models.countVisible": "已选 {picked} / {total} · 显示 {visible}",
+			"models.search": "搜索模型",
 			"models.media": "媒体模型（不在对话选择器中）：{n}",
 			"filter.label": "筛选模型",
 			"filter.all": "全部",
@@ -105,6 +105,9 @@ window.__ModuleLoader__.load({
 			"cap.output": "{value} 输出",
 			"cap.image": "图文",
 			"cap.reasoning": "推理",
+			"cap.protocol.chat": "Chat",
+			"cap.protocol.responses": "Responses",
+			"cap.protocol.messages": "Messages",
 			"cap.multiplier": "{x}× 额度倍率",
 			"cap.tiers": "可用套餐：{tiers}",
 			"usage.show": "在侧边栏显示用量与重置卡",
@@ -232,7 +235,7 @@ window.__ModuleLoader__.load({
 			"models.noMatch": "No matching models.",
 			"models.count": "{picked} / {total} selected",
 			"models.countVisible": "{picked} / {total} selected · {visible} shown",
-			"models.search": "Search models…",
+			"models.search": "Search models",
 			"models.media": "Media models (not chat-selectable): {n}",
 			"filter.label": "Filter models",
 			"filter.all": "All",
@@ -243,6 +246,9 @@ window.__ModuleLoader__.load({
 			"cap.output": "{value} output",
 			"cap.image": "Image",
 			"cap.reasoning": "Reasoning",
+			"cap.protocol.chat": "Chat",
+			"cap.protocol.responses": "Responses",
+			"cap.protocol.messages": "Messages",
 			"cap.multiplier": "{x}× credit multiplier",
 			"cap.tiers": "Plans: {tiers}",
 			"usage.show": "Show plan usage in the sidebar",
@@ -482,19 +488,32 @@ window.__ModuleLoader__.load({
 			}
 		}
 
-		/** Human text for a context/output size: 1,048,576 → "1,048,576". */
-		function fmtTokens(value) {
-			return typeof value === "number" && Number.isFinite(value) ? value.toLocaleString() : "—";
+		/** Compact token counts shared with the other plus cards: 1048576 → "1M", 131072 → "128K". */
+		function fmtCap(n) {
+			if (typeof n !== "number" || !Number.isFinite(n) || n <= 0) return null;
+			if (n >= 1048576 && n % 1048576 === 0) return (n / 1048576) + "M";
+			if (n >= 1000000) return (Math.round((n / 1000000) * 100) / 100) + "M";
+			if (n % 1000 === 0) return (n / 1000) + "K";
+			if (n % 1024 === 0) return (n / 1024) + "K";
+			if (n >= 1000) return Math.round(n / 1000) + "K";
+			return String(n);
 		}
 
 		function interpolate(template, values) {
 			return String(template).replace(/\{(\w+)\}/g, (_, key) => values[key] === undefined ? "" : String(values[key]));
 		}
 
-		function protocolLabel(t, api) {
-			if (api === "anthropic-messages") return t("api.messages");
-			if (api === "openai-responses") return t("api.responses");
-			return t("api.chat");
+		function protocolTag(t, api) {
+			if (api === "anthropic-messages") return t("cap.protocol.messages");
+			if (api === "openai-responses") return t("cap.protocol.responses");
+			if (api === "openai-completions") return t("cap.protocol.chat");
+			return "";
+		}
+
+		function showsGatewayId(row) {
+			if (row === null || typeof row !== "object" || typeof row.name !== "string" || row.name.length === 0) return false;
+			const strip = (value) => String(value).toLowerCase().replace(/[^a-z0-9]/g, "");
+			return strip(row.name) !== strip(row.id);
 		}
 
 		function protocolHint(t, api) {
@@ -1059,10 +1078,14 @@ window.__ModuleLoader__.load({
 			const keyConfigured = config !== null && config.keyConfigured === true;
 			const tagsOf = (row) => {
 				const tags = [];
-				if (typeof row.contextWindow === "number") tags.push(interpolate(t("cap.context"), { value: fmtTokens(row.contextWindow) }));
-				if (typeof row.maxTokens === "number") tags.push(interpolate(t("cap.output"), { value: fmtTokens(row.maxTokens) }));
+				const context = fmtCap(row.contextWindow);
+				const output = fmtCap(row.maxTokens);
+				if (context !== null) tags.push(interpolate(t("cap.context"), { value: context }));
+				if (output !== null) tags.push(interpolate(t("cap.output"), { value: output }));
 				if (Array.isArray(row.input) && row.input.includes("image")) tags.push(t("cap.image"));
 				if (row.reasoning === true) tags.push(t("cap.reasoning"));
+				const protocol = protocolTag(t, row.api);
+				if (protocol.length > 0) tags.push(protocol);
 				if (typeof row.creditMultiplier === "number") tags.push(interpolate(t("cap.multiplier"), { x: row.creditMultiplier }));
 				const tiers = row.tierAvailability !== null && typeof row.tierAvailability === "object"
 					? Object.keys(row.tierAvailability).filter((tier) => row.tierAvailability[tier] && row.tierAvailability[tier].available === true)
@@ -1371,7 +1394,7 @@ window.__ModuleLoader__.load({
 							filtered.length > 0
 								? h("ul", { key: "list", className: "odp-list" }, filtered.map((row, index) => {
 									const boxId = "odp-cand-" + index;
-									const details = [row.id, row.api !== undefined ? protocolLabel(t, row.api) : "", ...tagsOf(row)].filter((part) => part.length > 0).join(" · ");
+									const details = [...(showsGatewayId(row) ? [row.id] : []), ...tagsOf(row)].join(" · ");
 									return h("li", { key: row.id }, h("label", { className: "odp-cand", htmlFor: boxId, "data-model": row.id }, [
 										h("input", {
 											key: "check",

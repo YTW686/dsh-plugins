@@ -190,3 +190,45 @@ test("the card renders inline quota rows and the shared usage refresh control", 
 	assert.match(text, /30% used/);
 	assert.match(text, /Refresh usage/);
 });
+
+test("model rows share compact token counts, reasoning and short protocol labels", () => {
+	const react = makeReact({
+		0: { ok: true, configured: 1, fromCatalog: true, plan: null, models: ["m1"] },
+		9: [{
+			id: "m1",
+			name: "Model 1",
+			api: "openai-completions",
+			contextWindow: 1000000,
+			maxTokens: 128000,
+			input: ["text", "image"],
+			reasoning: true,
+			enabled: true
+		}],
+		10: new Set(["m1"]),
+		11: new Set(["m1"])
+	});
+	const { registrations } = mount(react);
+	const Card = registrations.find((entry) => entry.options.name === "plugins.bundle.config").component;
+	const tree = react.render(Card, {});
+	let desc = null;
+	const collect = (node, out) => {
+		if (node === null || node === undefined) return;
+		if (typeof node === "string" || typeof node === "number") { out.push(String(node)); return; }
+		if (Array.isArray(node)) { for (const child of node) collect(child, out); return; }
+		if (typeof node === "object") {
+			if (node.props?.className === "ccgp-cand-desc" && desc === null) desc = node;
+			collect(node.props?.children, out);
+		}
+	};
+	const findDesc = (node) => {
+		if (node === null || typeof node !== "object") return null;
+		if (Array.isArray(node)) { for (const child of node) { const hit = findDesc(child); if (hit) return hit; } return null; }
+		if (node.props?.className === "ccgp-cand-desc") return node;
+		return findDesc(node.props?.children);
+	};
+	desc = findDesc(tree);
+	assert.ok(desc);
+	const text = [];
+	collect(desc.props.children, text);
+	assert.equal(text.join(""), "m1 · 1M context · 128K output · Image · Reasoning · Chat");
+});

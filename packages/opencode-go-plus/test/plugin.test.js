@@ -1908,6 +1908,32 @@ test("the card shows a model's id only when the name does not already say it", a
 	}
 });
 
+test("model rows share compact token counts, reasoning and short protocol labels", async () => {
+	const card = await mountCardWithCandidates({
+		candidates: [{
+			id: "reasoner-pro",
+			name: "Reasoner Pro",
+			api: "anthropic-messages",
+			contextWindow: 200000,
+			maxTokens: 64000,
+			input: ["text", "image"],
+			reasoning: true,
+			enabled: true
+		}],
+		configured: ["reasoner-pro"]
+	});
+	try {
+		const desc = findAll(card.tree, (node) => node.props?.className === "ocgp-cand-desc")[0];
+		assert.ok(desc);
+		const text = [].concat(desc.props.children ?? [])
+			.map((child) => child && child.props ? child.props.children : child)
+			.join("");
+		assert.equal(text, "200K context · 64K output · Image · Reasoning · Messages");
+	} finally {
+		card.restoreFetch();
+	}
+});
+
 test("the card removes a retired model and writes exactly the reduced set", async () => {
 	// The reported bug: removal edited `picked`, which could be empty, so it
 	// deleted nothing while claiming success and pointing at a button that was

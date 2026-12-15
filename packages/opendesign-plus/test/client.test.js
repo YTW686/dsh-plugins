@@ -459,7 +459,35 @@ test("the unified card renders quota details and two-line model rows", () => {
 	assert.equal(rows.length, 2);
 	const firstRow = textOf(rows[0]);
 	assert.match(firstRow, /Model 1/);
-	assert.match(firstRow, /m1 · Chat Completions · 128,000 上下文 · 8,192 输出 · 图文 · 推理 · 2× 额度倍率 · 可用套餐：go/);
+	assert.match(firstRow, /m1 · 128K 上下文 · 8K 输出 · 图文 · 推理 · Chat · 2× 额度倍率 · 可用套餐：go/);
+});
+
+test("model rows hide redundant ids, compact token counts, and use shared wording", () => {
+	const react = makeReact({
+		0: { ok: true, baseURL: "https://amr-link.open-design.ai/v1", defaultApi: "openai-completions", showUsage: true, keyConfigured: true, accountConfigured: true, accountEmail: "a@b.c" },
+		1: {
+			ok: true,
+			modelSource: "selected",
+			served: [{ id: "deepseek-v4-flash" }],
+			configured: [{ id: "deepseek-v4-flash" }],
+			candidates: [
+				{ id: "deepseek-v4-flash", name: "DeepSeek V4 Flash", api: "anthropic-messages", contextWindow: 1048576, maxTokens: 32000, input: ["text"], reasoning: false }
+			]
+		},
+		6: new Set(["deepseek-v4-flash"]),
+		7: new Set(["deepseek-v4-flash"])
+	});
+	const { registrations, dictionaries } = mount(react);
+	const Card = registrations.find((entry) => entry.options.name === "plugins.bundle.config").component;
+	const tree = react.render(Card, { t: translator(dictionaries) });
+	const desc = findAll(tree, "div").find((node) => node.props?.className === "odp-cand-desc");
+	assert.ok(desc);
+	assert.equal(textOf(desc), "1M 上下文 · 32K 输出 · Messages");
+	assert.doesNotMatch(textOf(desc), /deepseek-v4-flash/);
+	const text = textOf(tree);
+	assert.match(text, /已选 1 \/ 1/);
+	const search = findAll(tree, "input").find((node) => node.props?.type === "search");
+	assert.equal(search.props.placeholder, "搜索模型");
 });
 
 test("the card surfaces duplicate routes and availability-check cleanup", () => {

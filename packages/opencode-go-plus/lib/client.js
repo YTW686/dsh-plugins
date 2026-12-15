@@ -35,6 +35,10 @@ window.__ModuleLoader__.load({
 			"cap.context": "{value} 上下文",
 			"cap.output": "{value} 输出",
 			"cap.image": "图文",
+			"cap.reasoning": "推理",
+			"cap.protocol.chat": "Chat",
+			"cap.protocol.responses": "Responses",
+			"cap.protocol.messages": "Messages",
 			"save.failed": "保存失败：{msg}",
 			"save.ok": "已保存。网关 {url}{key}",
 			"save.signedIn": "，已登录 OpenCode 账号",
@@ -117,8 +121,8 @@ window.__ModuleLoader__.load({
 			"check.dirty": "当前有未应用的改动，请先点「启用所选」或「放弃改动」，再移除这些模型。",
 			"check.drop": "移除这些模型并保存",
 			"row.undocumented": "目录未收录",
-			"btn.fetching": "获取中…",
-			"btn.refetch": "重新获取",
+			"btn.fetching": "刷新中…",
+			"btn.refetch": "刷新列表",
 			"search.placeholder": "搜索模型",
 			"count": "已选 {picked} / {total}",
 			"count.visible": "已选 {picked} / {total} · 显示 {visible}",
@@ -169,6 +173,10 @@ window.__ModuleLoader__.load({
 			"cap.context": "{value} context",
 			"cap.output": "{value} output",
 			"cap.image": "Image",
+			"cap.reasoning": "Reasoning",
+			"cap.protocol.chat": "Chat",
+			"cap.protocol.responses": "Responses",
+			"cap.protocol.messages": "Messages",
 			"save.failed": "Save failed: {msg}",
 			"save.ok": "Saved. Gateway {url}{key}",
 			"save.signedIn": ", signed in to OpenCode",
@@ -251,7 +259,7 @@ window.__ModuleLoader__.load({
 			"check.dirty": "There are unapplied changes; click Enable selected or Discard first, then remove these models.",
 			"check.drop": "Remove these models and save",
 			"row.undocumented": "Not in catalog",
-			"btn.fetching": "Fetching…",
+			"btn.fetching": "Refreshing…",
 			"btn.refetch": "Refresh list",
 			"search.placeholder": "Search models",
 			"count": "{picked} / {total} selected",
@@ -461,6 +469,13 @@ window.__ModuleLoader__.load({
 			return String(n);
 		}
 
+		function protocolTag(api, t) {
+			if (api === "openai-completions") return t("cap.protocol.chat");
+			if (api === "openai-responses") return t("cap.protocol.responses");
+			if (api === "anthropic-messages") return t("cap.protocol.messages");
+			return "";
+		}
+
 		/** A candidate's description, built from metadata only (never prose). */
 		function candDesc(c, t) {
 			const parts = [];
@@ -469,6 +484,9 @@ window.__ModuleLoader__.load({
 			if (ctx) parts.push(t("cap.context", { value: ctx }));
 			if (max) parts.push(t("cap.output", { value: max }));
 			if (c.input && c.input.indexOf("image") !== -1) parts.push(t("cap.image"));
+			if (c.reasoning === true) parts.push(t("cap.reasoning"));
+			const protocol = protocolTag(c.api, t);
+			if (protocol.length > 0) parts.push(protocol);
 			return parts.join(" · ");
 		}
 

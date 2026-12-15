@@ -20,6 +20,11 @@ window.__ModuleLoader__.load({
 			"cap.context": "{value} 上下文",
 			"cap.output": "{value} 输出",
 			"cap.image": "图文",
+			"cap.reasoning": "推理",
+			"cap.protocol.chat": "Chat",
+			"cap.protocol.responses": "Responses",
+			"cap.protocol.messages": "Messages",
+			"cap.protocol.alpha": "Alpha CLI",
 			"cap.unknown": "能力未标注",
 			"cap.planNeeds": "需 {plan} 套餐",
 			"cap.clientOnly": "CLI 目录独有",
@@ -125,7 +130,7 @@ window.__ModuleLoader__.load({
 			"check.loadFirst": "模型列表还没加载好；请点「刷新列表」后再运行可用性检查。",
 			"check.drop": "移除这些模型并保存",
 			"row.undocumented": "目录未收录",
-			"btn.fetching": "获取中…",
+			"btn.fetching": "刷新中…",
 			"btn.refetch": "刷新列表",
 			"search.placeholder": "搜索模型",
 			"count": "已选 {picked} / {total}",
@@ -159,6 +164,11 @@ window.__ModuleLoader__.load({
 			"cap.context": "{value} context",
 			"cap.output": "{value} output",
 			"cap.image": "Image",
+			"cap.reasoning": "Reasoning",
+			"cap.protocol.chat": "Chat",
+			"cap.protocol.responses": "Responses",
+			"cap.protocol.messages": "Messages",
+			"cap.protocol.alpha": "Alpha CLI",
 			"cap.unknown": "Capabilities unknown",
 			"cap.planNeeds": "Needs {plan}",
 			"cap.clientOnly": "Catalog-only",
@@ -264,7 +274,7 @@ window.__ModuleLoader__.load({
 			"check.loadFirst": "The model list has not loaded yet; press Refresh list and run the availability check afterwards.",
 			"check.drop": "Remove these models and save",
 			"row.undocumented": "Not in catalog",
-			"btn.fetching": "Fetching…",
+			"btn.fetching": "Refreshing…",
 			"btn.refetch": "Refresh list",
 			"search.placeholder": "Search models",
 			"count": "{picked} / {total} selected",
@@ -440,6 +450,13 @@ window.__ModuleLoader__.load({
 			return String(n);
 		}
 
+		function protocolTag(api, t) {
+			if (api === "openai-completions") return t("cap.protocol.chat");
+			if (api === "openai-responses") return t("cap.protocol.responses");
+			if (api === "anthropic-messages") return t("cap.protocol.messages");
+			return "";
+		}
+
 		const PLAN_LABELS = {
 			"individual-go": "Go",
 			"individual-go-v1": "Go",
@@ -452,13 +469,16 @@ window.__ModuleLoader__.load({
 			"teams-pro": "Teams Pro"
 		};
 
-		function candDesc(c, t) {
+		function candDesc(c, t, channel = "provider") {
 			const parts = [];
 			const ctx = fmtCap(c.contextWindow);
 			const max = fmtCap(c.maxTokens);
 			if (ctx) parts.push(t("cap.context", { value: ctx }));
 			if (max) parts.push(t("cap.output", { value: max }));
 			if (c.input && c.input.indexOf("image") !== -1) parts.push(t("cap.image"));
+			if (c.reasoning === true) parts.push(t("cap.reasoning"));
+			const protocol = channel === "alpha" ? t("cap.protocol.alpha") : protocolTag(c.api, t);
+			if (protocol.length > 0) parts.push(protocol);
 			if (typeof c.minimumPlan === "string" && c.minimumPlan.length > 0 && c.minimumPlan !== "individual-go" && c.minimumPlan !== "individual-go-v1") {
 				parts.push(t("cap.planNeeds", { plan: PLAN_LABELS[c.minimumPlan] || c.minimumPlan }));
 			}
@@ -1683,7 +1703,7 @@ window.__ModuleLoader__.load({
 									className: "ccgp-list",
 									children: visible.map((c, index) => {
 										const boxId = "ccgp-cand-" + index;
-										const facts = candDesc(c, t);
+										const facts = candDesc(c, t, channel);
 										const showKey = showsGatewayId(c);
 										return react_jsx_runtime.jsx("li", {
 											children: react_jsx_runtime.jsx("label", {
