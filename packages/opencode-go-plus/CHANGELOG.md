@@ -1,5 +1,11 @@
 # dsh-opencode-go-plus
 
+## 1.3.0
+
+### Minor Changes
+
+- c998b1e: Switch OpenCode GO authentication to OpenCode Console browser device login (OAuth with rotating refresh tokens and workspace selection), keep existing API keys as a legacy fallback, and never send account tokens to custom relay URLs.
+
 ## 1.2.3
 
 ### Patch Changes
