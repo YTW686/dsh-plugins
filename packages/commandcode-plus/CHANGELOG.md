@@ -1,5 +1,11 @@
 # dsh-commandcode-plus
 
+## 0.3.6
+
+### Patch Changes
+
+- a5562b6: Add dedicated localized plugin detail documents for all three plugins: Chinese UI now renders the Chinese `docs/DETAIL.zh.md` document and English UI renders `docs/DETAIL.md` via `meta.detail`, instead of falling back to the English package README. The documents cover localized features, quick start, sidebar usage, configuration, and limitations, and are included in the published package.
+
 ## 0.3.5
 
 ### Patch Changes
