@@ -1,5 +1,11 @@
 # dsh-opendesign-plus
 
+## 0.4.10
+
+### Patch Changes
+
+- 7c10af8: Auto-dismiss the sidebar reset-card success banner after 6 seconds (and clear it on refresh, cancel, or usage toggle) and invalidate the cached usage quota immediately when a reset card spend lands.
+
 ## 0.4.9
 
 ### Patch Changes
