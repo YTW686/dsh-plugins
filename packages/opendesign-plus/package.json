@@ -1,6 +1,6 @@
 {
   "name": "dsh-opendesign-plus",
-  "version": "0.4.10",
+  "version": "0.4.11",
   "description": "DSH standalone OpenDesign LLM route with live model catalog, three wire protocols, browser device sign-in, and sidebar quota & reset cards",
   "icon": "assets/opendesign-plus.svg",
   "type": "module",
