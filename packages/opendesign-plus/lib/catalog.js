@@ -108,6 +108,21 @@ export function prettifyId(id) {
 	return out;
 }
 
+const DATED_SNAPSHOT_SUFFIX = /[-_](?:(?:20)?\d{2})?(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])$/;
+const TRAILING_NAME_DATE = /\s+(?:(?:20)?\d{2})?(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])$/;
+
+/**
+ * Strip a trailing date snapshot suffix (`-1214`, `-20261214`, `_261214`) to
+ * recover the floating base model id, or `null` when the id has none.
+ * @param {unknown} id
+ * @returns {string|null}
+ */
+export function datedSnapshotBase(id) {
+	if (typeof id !== "string") return null;
+	const trimmed = id.trim();
+	return DATED_SNAPSHOT_SUFFIX.test(trimmed) ? trimmed.replace(DATED_SNAPSHOT_SUFFIX, "") : null;
+}
+
 /**
  * A model id with punctuation removed, so the gateway's `deepseek-v4.1-flash`
  * and the pricing catalog's `deepseek-v4-1-flash` compare equal.
@@ -138,11 +153,15 @@ export function normalizeLiveModel(row) {
 	if (typeof context === "number" && Number.isInteger(context) && context > 0) entry.contextWindow = context;
 	const output = row.max_completion_tokens ?? /** @type {any} */ (row.metadata)?.output_budget;
 	if (typeof output === "number" && Number.isInteger(output) && output > 0) entry.maxTokens = output;
-	// THE multimodal fact: the gateway's own accepted input modalities
+	// THE multimodal fact: the gateway's own accepted input/output modalities
 	const architecture = row.architecture !== null && typeof row.architecture === "object" ? /** @type {any} */ (row.architecture) : {};
 	if (Array.isArray(architecture.input_modalities)) {
 		const input = architecture.input_modalities.filter((modality) => modality === "text" || modality === "image");
 		if (input.length > 0) entry.input = input;
+	}
+	if (Array.isArray(architecture.output_modalities)) {
+		const outputs = architecture.output_modalities.filter((modality) => typeof modality === "string" && modality.length > 0);
+		if (outputs.length > 0 && !outputs.includes("text")) entry.kind = outputs[0];
 	}
 	if (row.supports_reasoning === true) entry.reasoning = true;
 	// A model's own default effort, when the gateway states one
@@ -267,16 +286,45 @@ export function mergeCatalog(liveRows, plans) {
 	const mediaIds = [];
 	/** @type {string[]} */
 	const unpriced = [];
+	/** @type {Array<{ id: string, entry: Record<string, any> }>} */
+	const normalizedRows = [];
+	/** @type {Set<string>} */
+	const seenIds = new Set();
 	for (const row of liveRows) {
 		const normalized = normalizeLiveModel(row);
-		if (normalized === undefined) continue;
-		const { id, entry } = normalized;
-		if (liveIds.includes(id)) continue;
-		const priced = plans?.get(squashId(id));
-		const kind = typeof priced?.kind === "string" ? priced.kind : "text";
+		if (normalized === undefined || seenIds.has(normalized.id)) continue;
+		seenIds.add(normalized.id);
+		normalizedRows.push(normalized);
+	}
+	const squashedLiveIds = new Set(normalizedRows.map(({ id }) => squashId(id)));
+	for (const { id, entry } of normalizedRows) {
+		const directPriced = plans?.get(squashId(id));
+		const snapshotBase = datedSnapshotBase(id);
+		const basePriced = directPriced === undefined && snapshotBase !== null
+			? plans?.get(squashId(snapshotBase))
+			: undefined;
+		const priced = directPriced ?? basePriced;
+		const kind = typeof entry.kind === "string"
+			? entry.kind
+			: typeof priced?.kind === "string"
+				? priced.kind
+				: "text";
+		let fallbackName = prettifyId(id);
+		if (typeof directPriced?.name === "string" && directPriced.name.length > 0) {
+			const pricedNameKey = squashId(directPriced.name);
+			if (snapshotBase === null
+				&& pricedNameKey !== squashId(id)
+				&& squashedLiveIds.has(pricedNameKey)
+				&& TRAILING_NAME_DATE.test(directPriced.name)) {
+				const stripped = directPriced.name.replace(TRAILING_NAME_DATE, "").trim();
+				fallbackName = stripped.length > 0 ? stripped : prettifyId(id);
+			} else {
+				fallbackName = directPriced.name;
+			}
+		}
 		const merged = {
 			...entry,
-			name: entry.name ?? (typeof priced?.name === "string" && priced.name.length > 0 ? priced.name : prettifyId(id)),
+			name: entry.name ?? fallbackName,
 			kind,
 			...(typeof priced?.creditMultiplier === "number" ? { creditMultiplier: priced.creditMultiplier } : {}),
 			...(priced?.tierAvailability !== undefined ? { tierAvailability: priced.tierAvailability } : {}),

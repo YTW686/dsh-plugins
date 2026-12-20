@@ -51,7 +51,6 @@ window.__ModuleLoader__.load({
 			"btn.applyCount": "启用所选 ({n})",
 			"btn.disableAll": "停用全部模型",
 			"btn.discard": "放弃更改",
-			"btn.useCanonical": "改用新版 ID",
 			"btn.checking": "检查中…",
 			"btn.check": "检查模型可用性",
 			"check.ok": "已检查 {n} 个模型，全部可用 · {ms} ms",
@@ -97,7 +96,6 @@ window.__ModuleLoader__.load({
 			"models.countVisible": "已选 {picked} / {total} · 显示 {visible}",
 			"models.search": "搜索模型",
 			"models.media": "媒体模型（不在对话选择器中）：{n}",
-			"models.aliasLegacy": "检测到已勾选的旧版日期别名：{ids}。同一模型已有新版 ID，建议改用新版。",
 			"filter.label": "筛选模型",
 			"filter.all": "全部",
 			"filter.on": "已启用",
@@ -107,7 +105,7 @@ window.__ModuleLoader__.load({
 			"cap.output": "{value} 输出",
 			"cap.image": "图文",
 			"cap.reasoning": "推理",
-			"cap.legacyAlias": "旧版日期别名",
+			"cap.dateSnapshot": "日期快照",
 			"cap.protocol.chat": "Chat",
 			"cap.protocol.responses": "Responses",
 			"cap.protocol.messages": "Messages",
@@ -195,7 +193,6 @@ window.__ModuleLoader__.load({
 			"btn.applyCount": "Enable selected ({n})",
 			"btn.disableAll": "Disable all models",
 			"btn.discard": "Discard changes",
-			"btn.useCanonical": "Use canonical IDs",
 			"btn.checking": "Checking…",
 			"btn.check": "Check model availability",
 			"check.ok": "Checked {n} model(s), all available · {ms} ms",
@@ -241,7 +238,6 @@ window.__ModuleLoader__.load({
 			"models.countVisible": "{picked} / {total} selected · {visible} shown",
 			"models.search": "Search models",
 			"models.media": "Media models (not chat-selectable): {n}",
-			"models.aliasLegacy": "Legacy dated aliases are selected: {ids}. A canonical ID exists for the same model; switching to it is recommended.",
 			"filter.label": "Filter models",
 			"filter.all": "All",
 			"filter.on": "Enabled",
@@ -251,7 +247,7 @@ window.__ModuleLoader__.load({
 			"cap.output": "{value} output",
 			"cap.image": "Image",
 			"cap.reasoning": "Reasoning",
-			"cap.legacyAlias": "Legacy dated alias",
+			"cap.dateSnapshot": "Date snapshot",
 			"cap.protocol.chat": "Chat",
 			"cap.protocol.responses": "Responses",
 			"cap.protocol.messages": "Messages",
@@ -530,22 +526,23 @@ window.__ModuleLoader__.load({
 			return strip(row.name) !== strip(row.id);
 		}
 
-		// Some upstream models are offered under both a canonical id and a dated
-		// snapshot alias (for example `deepseek-v4.1-flash` and
-		// `deepseek-v4.1-flash-1214`). Keep both selectable, but make the pair
-		// distinguishable and help migrate a legacy pick to the canonical id.
-		const DATED_ALIAS_SUFFIX = /[-_](?:20\d{2})?(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])$/;
-		function datedAliasBase(id) {
+		// Some upstream models are offered under both a floating id and one or
+		// more dated snapshot ids (for example `deepseek-v4.1-flash` and
+		// `deepseek-v4.1-flash-1214`). Keep every version selectable, label
+		// dated snapshots neutrally, and show full ids whenever a family or
+		// display name appears more than once.
+		const DATED_SNAPSHOT_SUFFIX = /[-_](?:(?:20)?\d{2})?(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])$/;
+		function datedSnapshotBase(id) {
 			if (typeof id !== "string") return null;
 			const trimmed = id.trim();
-			return DATED_ALIAS_SUFFIX.test(trimmed) ? trimmed.replace(DATED_ALIAS_SUFFIX, "") : null;
+			return DATED_SNAPSHOT_SUFFIX.test(trimmed) ? trimmed.replace(DATED_SNAPSHOT_SUFFIX, "") : null;
 		}
-		function isDatedAlias(row) {
-			return row !== null && typeof row === "object" && datedAliasBase(row.id) !== null;
+		function isDatedSnapshot(row) {
+			return row !== null && typeof row === "object" && datedSnapshotBase(row.id) !== null;
 		}
-		function aliasFamilyKey(row) {
+		function snapshotFamilyKey(row) {
 			if (row === null || typeof row !== "object" || typeof row.id !== "string" || row.id.length === 0) return "";
-			const base = datedAliasBase(row.id) ?? row.id.trim();
+			const base = datedSnapshotBase(row.id) ?? row.id.trim();
 			return base.toLowerCase().replace(/[^a-z0-9]/g, "");
 		}
 
@@ -1177,16 +1174,27 @@ window.__ModuleLoader__.load({
 			};
 
 			const candidates = info !== null && Array.isArray(info.candidates) ? info.candidates : [];
-			const aliasGroups = new Map();
+			const snapshotGroups = new Map();
+			const nameGroups = new Map();
 			for (const row of candidates) {
-				const key = aliasFamilyKey(row);
-				if (key.length === 0) continue;
-				const group = aliasGroups.get(key);
-				if (group === undefined) aliasGroups.set(key, [row]);
-				else group.push(row);
+				const key = snapshotFamilyKey(row);
+				if (key.length > 0) {
+					const group = snapshotGroups.get(key);
+					if (group === undefined) snapshotGroups.set(key, [row]);
+					else group.push(row);
+				}
+				const nameKey = String(row.name ?? row.id ?? "").trim().toLowerCase();
+				if (nameKey.length > 0) {
+					const group = nameGroups.get(nameKey);
+					if (group === undefined) nameGroups.set(nameKey, [row]);
+					else group.push(row);
+				}
 			}
 			const duplicateFamilyIds = new Set();
-			for (const group of aliasGroups.values()) {
+			for (const group of snapshotGroups.values()) {
+				if (group.length > 1) for (const row of group) duplicateFamilyIds.add(row.id);
+			}
+			for (const group of nameGroups.values()) {
 				if (group.length > 1) for (const row of group) duplicateFamilyIds.add(row.id);
 			}
 			const needle = query.trim().toLowerCase();
@@ -1226,25 +1234,6 @@ window.__ModuleLoader__.load({
 			const discardPicks = () => setPicked(new Set(baseline));
 
 			const currentPicked = picked ?? new Set();
-			const legacySelections = [];
-			for (const group of aliasGroups.values()) {
-				if (group.length < 2) continue;
-				const canonical = group.filter((row) => !isDatedAlias(row));
-				if (canonical.length === 0) continue;
-				const selectedAliases = group.filter((row) => isDatedAlias(row) && currentPicked.has(row.id));
-				if (selectedAliases.length > 0) legacySelections.push({ canonical, aliases: selectedAliases });
-			}
-			const legacyAliasIds = legacySelections.flatMap((selection) => selection.aliases.map((row) => row.id));
-			const useCanonicalAliases = () => {
-				setPicked((previous) => {
-					const next = new Set(previous ?? []);
-					for (const selection of legacySelections) {
-						for (const alias of selection.aliases) next.delete(alias.id);
-						if (selection.canonical.length > 0) next.add(selection.canonical[0].id);
-					}
-					return next;
-				});
-			};
 			const visiblePicked = filtered.filter((row) => currentPicked.has(row.id)).length;
 			const allVisiblePicked = filtered.length > 0 && visiblePicked === filtered.length;
 			const hasFilter = needle.length > 0 || scope !== "all" || multimodalOnly;
@@ -1582,8 +1571,8 @@ window.__ModuleLoader__.load({
 										h("div", { key: "body", className: "odp-cand-body" }, [
 											h("div", { key: "name", className: "odp-cand-name" }, [
 												row.name ?? row.id,
-												duplicateFamilyIds.has(row.id) && isDatedAlias(row)
-													? h("span", { key: "alias", className: "odp-badge" }, t("cap.legacyAlias"))
+												isDatedSnapshot(row)
+													? h("span", { key: "snapshot", className: "odp-badge" }, t("cap.dateSnapshot"))
 													: null
 											]),
 											h("div", { key: "desc", className: "odp-cand-desc" }, details)
@@ -1591,18 +1580,6 @@ window.__ModuleLoader__.load({
 									]));
 								}))
 								: h("div", { key: "nomatch", className: "odp-hint" }, t("models.noMatch")),
-							legacySelections.length > 0
-								? h("div", { key: "legacy", className: "odp-row" }, [
-									h("span", { key: "text", className: "odp-line odp-warn" }, interpolate(t("models.aliasLegacy"), { ids: legacyAliasIds.join(", ") })),
-									h("button", {
-										key: "canonical",
-										type: "button",
-										className: "odp-link",
-										disabled: busy !== "",
-										onClick: useCanonicalAliases
-									}, t("btn.useCanonical"))
-								])
-								: null,
 							h("div", { key: "commit", className: "odp-row" }, [
 								h("button", {
 									key: "apply",

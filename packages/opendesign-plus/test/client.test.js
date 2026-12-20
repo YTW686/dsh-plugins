@@ -688,48 +688,40 @@ test("model rows hide redundant ids, compact token counts, and use shared wordin
 	assert.equal(search.props.placeholder, "搜索模型");
 });
 
-test("dated model aliases are labeled with full ids and can migrate to canonical ids", () => {
+test("dated snapshots keep all versions selectable with full ids and neutral labels", () => {
 	const base = { api: "openai-completions", contextWindow: 1048000, maxTokens: 128000, input: ["text", "image"], reasoning: true };
 	const react = makeReact({
 		0: { ok: true, baseURL: "https://amr-link.open-design.ai/v1", defaultApi: "openai-completions", showUsage: true, keyConfigured: true, accountConfigured: true, accountEmail: "a@b.c" },
 		1: {
 			ok: true,
 			modelSource: "selected",
-			served: [{ id: "deepseek-v4.1-flash-1214" }, { id: "deepseek-v4.1-flash-eco" }, { id: "deepseek-v4.1-flash-eco-1214" }],
-			configured: [{ id: "deepseek-v4.1-flash-1214" }, { id: "deepseek-v4.1-flash-eco" }, { id: "deepseek-v4.1-flash-eco-1214" }],
+			served: [{ id: "deepseek-v4.1-flash-1017" }, { id: "deepseek-v4.1-flash-eco-1214" }],
+			configured: [{ id: "deepseek-v4.1-flash-1017" }, { id: "deepseek-v4.1-flash-eco-1214" }],
 			candidates: [
-				{ ...base, id: "deepseek-v4.1-flash", name: "DeepSeek V4.1 Flash 1214", creditMultiplier: 0.42, tierAvailability: { go: { available: true } } },
-				{ ...base, id: "deepseek-v4.1-flash-1214", name: "DeepSeek V4.1 Flash 1214", maxTokens: 32000 },
+				{ ...base, id: "deepseek-v4.1-flash", name: "DeepSeek V4.1 Flash", creditMultiplier: 0.42, tierAvailability: { go: { available: true } } },
+				{ ...base, id: "deepseek-v4.1-flash-1017", name: "DeepSeek V4.1 Flash 1017", creditMultiplier: 0.42, tierAvailability: { go: { available: true } } },
+				{ ...base, id: "deepseek-v4.1-flash-1217", name: "DeepSeek V4.1 Flash 1217", creditMultiplier: 0.42, tierAvailability: { go: { available: true } } },
 				{ ...base, id: "deepseek-v4.1-flash-eco", name: "DeepSeek V4.1 Flash Eco", creditMultiplier: 0.27, tierAvailability: { go: { available: true } } },
-				{ ...base, id: "deepseek-v4.1-flash-eco-1214", name: "DeepSeek V4.1 Flash Eco 1214" }
+				{ ...base, id: "deepseek-v4.1-flash-eco-1214", name: "DeepSeek V4.1 Flash Eco 1214", creditMultiplier: 0.27, tierAvailability: { go: { available: true } } }
 			]
 		},
-		6: new Set(["deepseek-v4.1-flash-1214", "deepseek-v4.1-flash-eco", "deepseek-v4.1-flash-eco-1214"]),
-		7: new Set(["deepseek-v4.1-flash-1214", "deepseek-v4.1-flash-eco", "deepseek-v4.1-flash-eco-1214"])
+		6: new Set(["deepseek-v4.1-flash-1017", "deepseek-v4.1-flash-eco-1214"]),
+		7: new Set(["deepseek-v4.1-flash-1017", "deepseek-v4.1-flash-eco-1214"])
 	});
 	const { registrations, dictionaries } = mount(react);
 	const Card = registrations.find((entry) => entry.options.name === "plugins.bundle.config").component;
 	const t = translator(dictionaries);
-	let tree = react.render(Card, { t });
-	let text = textOf(tree);
-	assert.match(text, /检测到已勾选的旧版日期别名/);
-	assert.match(text, /deepseek-v4\.1-flash-1214/);
-	assert.match(text, /deepseek-v4\.1-flash-eco-1214/);
-	const aliasTags = findAll(tree, "span").filter((node) => node.props?.className === "odp-badge" && textOf(node) === "旧版日期别名");
-	assert.equal(aliasTags.length, 2);
+	const tree = react.render(Card, { t });
+	const text = textOf(tree);
+	assert.doesNotMatch(text, /旧版日期别名|改用新版 ID|检测到已勾选的旧版日期别名/);
+	const snapshotTags = findAll(tree, "span").filter((node) => node.props?.className === "odp-badge" && textOf(node) === "日期快照");
+	assert.equal(snapshotTags.length, 3);
 	const descs = findAll(tree, "div").filter((node) => node.props?.className === "odp-cand-desc").map((node) => textOf(node));
 	assert.ok(descs.some((desc) => desc.startsWith("deepseek-v4.1-flash ·")));
-	assert.ok(descs.some((desc) => desc.startsWith("deepseek-v4.1-flash-1214 ·")));
+	assert.ok(descs.some((desc) => desc.startsWith("deepseek-v4.1-flash-1017 ·")));
+	assert.ok(descs.some((desc) => desc.startsWith("deepseek-v4.1-flash-1217 ·")));
 	assert.ok(descs.some((desc) => desc.startsWith("deepseek-v4.1-flash-eco ·")));
 	assert.ok(descs.some((desc) => desc.startsWith("deepseek-v4.1-flash-eco-1214 ·")));
-	const migrate = findAll(tree, "button").find((node) => textOf(node) === "改用新版 ID");
-	assert.ok(migrate);
-	migrate.props.onClick();
-	tree = react.render(Card, { t });
-	assert.deepEqual([...react.hooks[6]].sort(), ["deepseek-v4.1-flash", "deepseek-v4.1-flash-eco"]);
-	text = textOf(tree);
-	assert.doesNotMatch(text, /检测到已勾选的旧版日期别名/);
-	assert.match(text, /有未保存的更改/);
 });
 
 test("the card surfaces duplicate routes and availability-check cleanup", () => {

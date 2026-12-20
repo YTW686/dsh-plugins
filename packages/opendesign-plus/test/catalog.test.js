@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+	datedSnapshotBase,
 	mergeCatalog,
 	normalizeLiveModel,
 	prettifyId,
@@ -116,6 +117,61 @@ test("resolveEntry prefers the configured entry field by field", () => {
 	assert.equal(resolveEntry("m1", { id: "m1", name: "Mine" }, catalog, "en").name, "Mine");
 	// an empty `input` means "says nothing", so the catalog falls through
 	assert.deepEqual(resolveEntry("m1", { id: "m1", input: [] }, catalog, "en").input, ["text"]);
+});
+
+test("mergeCatalog classifies media from output_modalities even when absent from plans.json", () => {
+	const merged = mergeCatalog([
+		liveRow({ id: "deepseek-v4.1-flash" }),
+		liveRow({ id: "wan3.0-video", architecture: { input_modalities: ["text", "image"], output_modalities: ["video"] }, supports_reasoning: false }),
+		liveRow({ id: "seedream-5.0-pro", architecture: { input_modalities: ["text", "image"], output_modalities: ["image"] }, supports_reasoning: false })
+	], new Map());
+	assert.deepEqual(merged.liveIds, ["deepseek-v4.1-flash"]);
+	assert.deepEqual(merged.mediaIds, ["wan3.0-video", "seedream-5.0-pro"]);
+	assert.equal(merged.catalog.get("wan3.0-video").kind, "video");
+	assert.equal(merged.catalog.get("seedream-5.0-pro").kind, "image");
+});
+
+test("mergeCatalog inherits pricing for dated snapshots and avoids colliding display names", () => {
+	assert.equal(datedSnapshotBase("deepseek-v4.1-flash-1214"), "deepseek-v4.1-flash");
+	assert.equal(datedSnapshotBase("deepseek-v4.1-flash-20261214"), "deepseek-v4.1-flash");
+	assert.equal(datedSnapshotBase("deepseek-v4.1-flash"), null);
+	const plans = new Map([
+		[squashId("deepseek-v4-1-flash"), {
+			id: "deepseek-v4-1-flash",
+			name: "DeepSeek V4.1 Flash 1214",
+			kind: "text",
+			creditMultiplier: 0.42,
+			tierAvailability: { go: { available: true } }
+		}],
+		[squashId("deepseek-v4-1-flash-eco"), {
+			id: "deepseek-v4-1-flash-eco",
+			name: "DeepSeek V4.1 Flash Eco",
+			kind: "text",
+			creditMultiplier: 0.27,
+			tierAvailability: { go: { available: true } }
+		}]
+	]);
+	// When the colliding snapshot IS live, the floating id drops the trailing date.
+	const withSnapshots = mergeCatalog([
+		liveRow({ id: "deepseek-v4.1-flash", max_completion_tokens: 128000 }),
+		liveRow({ id: "deepseek-v4.1-flash-1017", max_completion_tokens: 32000 }),
+		liveRow({ id: "deepseek-v4.1-flash-1214", max_completion_tokens: 32000 }),
+		liveRow({ id: "deepseek-v4.1-flash-eco", max_completion_tokens: 128000 }),
+		liveRow({ id: "deepseek-v4.1-flash-eco-1214", max_completion_tokens: 128000 })
+	], plans);
+	assert.deepEqual(withSnapshots.unpriced, []);
+	assert.equal(withSnapshots.catalog.get("deepseek-v4.1-flash").name, "DeepSeek V4.1 Flash");
+	assert.equal(withSnapshots.catalog.get("deepseek-v4.1-flash-1017").name, "DeepSeek V4.1 Flash 1017");
+	assert.equal(withSnapshots.catalog.get("deepseek-v4.1-flash-1214").name, "DeepSeek V4.1 Flash 1214");
+	assert.equal(withSnapshots.catalog.get("deepseek-v4.1-flash-1017").creditMultiplier, 0.42);
+	assert.equal(withSnapshots.catalog.get("deepseek-v4.1-flash-1214").creditMultiplier, 0.42);
+	assert.deepEqual(withSnapshots.catalog.get("deepseek-v4.1-flash-1214").tierAvailability, { go: { available: true } });
+	assert.equal(withSnapshots.catalog.get("deepseek-v4.1-flash-eco").name, "DeepSeek V4.1 Flash Eco");
+	assert.equal(withSnapshots.catalog.get("deepseek-v4.1-flash-eco-1214").name, "DeepSeek V4.1 Flash Eco 1214");
+	assert.equal(withSnapshots.catalog.get("deepseek-v4.1-flash-eco-1214").creditMultiplier, 0.27);
+	// When no colliding live snapshot exists, keep the upstream plans.json name verbatim.
+	const floatingOnly = mergeCatalog([liveRow({ id: "deepseek-v4.1-flash" })], plans);
+	assert.equal(floatingOnly.catalog.get("deepseek-v4.1-flash").name, "DeepSeek V4.1 Flash 1214");
 });
 
 test("servedEntries distinguishes an unset catalog from an empty explicit pick", () => {

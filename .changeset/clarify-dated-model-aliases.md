@@ -2,4 +2,4 @@
 "dsh-opendesign-plus": patch
 ---
 
-Clarify upstream dated model aliases in the OpenDesign model picker: rows that belong to the same model family (for example `deepseek-v4.1-flash` and its `-1214` snapshot alias) now always show their full gateway IDs, dated aliases get a visible tag, and selected legacy aliases produce a warning with a one-click migration to the canonical ID before applying.
+Classify non-text OpenDesign media models directly from gateway `architecture.output_modalities`, inherit pricing multipliers and plan tiers for dated snapshot IDs from their base model in `plans.json`, strip colliding trailing dates from floating model names when the matching dated snapshot is live, and replace the misleading legacy-alias warning with neutral `Date snapshot` / `日期快照` labeling and full IDs across multi-version families.
