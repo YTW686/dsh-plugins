@@ -7,6 +7,7 @@
 - **Live catalog and three wire protocols**: reads models, context/output limits, modalities, and pricing tiers from the gateway. Each model is called over Chat Completions, Responses, or Anthropic Messages as appropriate.
 - **Sidebar quota and reset cards**: shows rolling 5-hour and 7-day windows as **used percentages** (with remaining credits as detail), plus reset-card count, nearest expiry, and inline confirmed use. The collapsed rail and settings card stay in sync.
 - **Model availability check**: probes enabled models with zero-token validation requests and offers one-click removal for models the provider no longer serves.
+- **Legacy alias clarity**: when the gateway exposes both a canonical ID and a dated snapshot alias, both rows show their full IDs, dated aliases are tagged, and selected aliases can be migrated to the canonical ID in one click before applying.
 - **Duplicate-route cleanup**: detects other `opendesign*` and `open-design*` routes and removes them from the card while protecting routes still used by the default model.
 
 ## Quick start
