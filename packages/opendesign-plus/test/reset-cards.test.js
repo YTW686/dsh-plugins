@@ -31,6 +31,7 @@ test("a card without an id, one already over, or one expired is not offered", ()
 
 test("fetchResetCards lists available cards sorted by expiry; the earliest is the one to spend", async () => {
 	const res = await fetchResetCards("vela_ctrl_x", {
+		now: Date.parse("2026-12-14T00:00:00Z"),
 		fetchImpl: async (url, init) => {
 			assert.match(url, /\/api\/v1\/reset-cards\?limit=100&tab=available$/);
 			assert.equal(init.headers.authorization, "Bearer vela_ctrl_x");
