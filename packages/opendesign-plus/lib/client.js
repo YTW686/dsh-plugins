@@ -1586,6 +1586,9 @@ window.__ModuleLoader__.load({
 					if (value === true) {
 						forceRef.current = true;
 						setStamp((current) => current + 1);
+					} else {
+						setConfirmReset(false);
+						setResetNote(null);
 					}
 				};
 				const onRefresh = () => {
@@ -1619,6 +1622,8 @@ window.__ModuleLoader__.load({
 							setError(null);
 							if (json.disabled === true || (usageEnabledSignal === null && json.showUsage === false)) {
 								setCards(null);
+								setConfirmReset(false);
+								setResetNote(null);
 								setEnabled(false);
 								return;
 							}
@@ -1656,6 +1661,14 @@ window.__ModuleLoader__.load({
 					}
 				};
 			}, [stamp, enabled]);
+
+			react.useEffect(() => {
+				if (resetNote === null || resetNote.kind !== "ok") return undefined;
+				const timer = setTimeout(() => {
+					setResetNote((current) => (current === resetNote ? null : current));
+				}, 6000);
+				return () => clearTimeout(timer);
+			}, [resetNote]);
 
 			if (enabled === false) return h("span", { style: { display: "none" } });
 			if (enabled !== true && data !== null && data.showUsage === false) return h("span", { style: { display: "none" } });
@@ -1742,6 +1755,7 @@ window.__ModuleLoader__.load({
 						"aria-busy": loading,
 						disabled: loading,
 						onClick: () => {
+							setResetNote(null);
 							forceRef.current = true;
 							setStamp((value) => value + 1);
 						}
@@ -1782,7 +1796,10 @@ window.__ModuleLoader__.load({
 									type: "button",
 									className: "odsw-resets-use",
 									disabled: resetting,
-									onClick: () => setConfirmReset(true)
+									onClick: () => {
+										setResetNote(null);
+										setConfirmReset(true);
+									}
 								}, resetting ? t("sw.resetWorking") : t("sw.resetUse"))
 								: null
 						])
@@ -1792,7 +1809,7 @@ window.__ModuleLoader__.load({
 							h("div", { key: "text" }, interpolate(t("sw.resetConfirm"), { count, date: expiry || "—" })),
 							h("div", { key: "buttons", className: "odsw-resets-buttons" }, [
 								h("button", { key: "ok", type: "button", className: "odsw-resets-confirm-btn", disabled: resetting, onClick: useResetCard }, resetting ? t("sw.resetWorking") : t("sw.resetConfirmUse")),
-								h("button", { key: "cancel", type: "button", className: "odsw-resets-cancel", disabled: resetting, onClick: () => setConfirmReset(false) }, t("sw.resetCancel"))
+								h("button", { key: "cancel", type: "button", className: "odsw-resets-cancel", disabled: resetting, onClick: () => { setConfirmReset(false); setResetNote(null); } }, t("sw.resetCancel"))
 							])
 						]));
 					}

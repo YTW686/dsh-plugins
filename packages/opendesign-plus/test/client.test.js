@@ -730,3 +730,208 @@ test("the account badge reports the runtime key, not just the stored account", (
 	assert.match(text, /尚未登录/);
 	assert.doesNotMatch(text, /已登录可用/);
 });
+
+test("sidebar reset-card success note auto-dismisses and clears on refresh, while errors persist until dismissed", async () => {
+	const timers = (() => {
+		let now = 0;
+		let nextId = 1;
+		const tasks = new Map();
+		const setT = (fn, ms = 0) => { const id = nextId++; tasks.set(id, { fn, time: now + Math.max(0, ms), every: null }); return id; };
+		const setI = (fn, ms = 0) => { const every = Math.max(1, ms); const id = nextId++; tasks.set(id, { fn, time: now + every, every }); return id; };
+		const clear = (id) => { tasks.delete(id); };
+		return {
+			setTimeout: setT, clearTimeout: clear, setInterval: setI, clearInterval: clear,
+			tick(ms) {
+				now += ms;
+				for (let guard = 0; guard < 1000; guard++) {
+					let next = null;
+					for (const [id, task] of tasks) {
+						if (task.time <= now && (next === null || task.time < next.task.time)) next = { id, task };
+					}
+					if (next === null) break;
+					if (next.task.every !== null) next.task.time = now + next.task.every;
+					else tasks.delete(next.id);
+					next.task.fn();
+				}
+			}
+		};
+	})();
+	const react = (() => {
+		const hooks = [];
+		let cursor = 0;
+		let queued = false;
+		let renderFn = null;
+		let rendering = false;
+		const schedule = () => {
+			if (queued || rendering) return;
+			queued = true;
+			queueMicrotask(() => { queued = false; if (renderFn !== null) renderFn(); });
+		};
+		return {
+			hooks,
+			createElement(type, props, ...children) { return { type, props: props ?? {}, children }; },
+			useState(initial) {
+				const index = cursor++;
+				if (!(index in hooks)) hooks[index] = initial;
+				const set = (value) => {
+					const next = typeof value === "function" ? value(hooks[index]) : value;
+					if (!Object.is(next, hooks[index])) { hooks[index] = next; schedule(); }
+				};
+				return [hooks[index], set];
+			},
+			useRef(initial) { const index = cursor++; if (!(index in hooks)) hooks[index] = { current: initial }; return hooks[index]; },
+			useCallback(fn) { return fn; },
+			useEffect(fn, deps) {
+				const index = cursor++;
+				const previous = hooks[index];
+				let changed = previous === undefined;
+				if (previous !== undefined && deps !== undefined && previous.deps !== undefined) {
+					changed = deps.length !== previous.deps.length || deps.some((value, i) => !Object.is(value, previous.deps[i]));
+				}
+				hooks[index] = { fn, deps, cleanup: previous?.cleanup, pending: changed };
+			},
+			render(component, props) {
+				renderFn = () => this.render(component, props);
+				rendering = true;
+				cursor = 0;
+				const tree = component(props);
+				rendering = false;
+				for (const hook of hooks) {
+					if (hook && typeof hook.fn === "function" && hook.pending === true) {
+						hook.pending = false;
+						if (typeof hook.cleanup === "function") hook.cleanup();
+						hook.cleanup = hook.fn();
+					}
+				}
+				return tree;
+			}
+		};
+	})();
+	const flush = async () => {
+		for (let i = 0; i < 16; i++) await Promise.resolve();
+		await new Promise((resolve) => setImmediate(resolve));
+		for (let i = 0; i < 16; i++) await Promise.resolve();
+	};
+	const usageUrls = [];
+	let cardsCalls = 0;
+	let remainingCards = 2;
+	let useMode = "ok";
+	const reply = (body, status = 200) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
+	const fetchImpl = async (url, init) => {
+		const href = String(url);
+		const path = href.split("?")[0];
+		if (path.endsWith("/usage")) {
+			usageUrls.push(href);
+			return reply(SAMPLE_USAGE);
+		}
+		if (path.endsWith("/reset-cards")) {
+			cardsCalls += 1;
+			return reply({
+				ok: true,
+				count: remainingCards,
+				firstExpiring: remainingCards > 0 ? { id: "c1", expiresAt: Date.parse("2027-01-10T00:00:00Z") } : null,
+				cards: []
+			});
+		}
+		if (path.endsWith("/reset-cards/use") && init?.method === "POST") {
+			if (useMode === "ok") {
+				remainingCards = 1;
+				return reply({ ok: true, used: true, cardId: "c1", cleared: ["5 小时"] });
+			}
+			return reply({ ok: false, error: "boom" }, 400);
+		}
+		throw new Error(`unexpected fetch ${href}`);
+	};
+	let descriptorWithFetch = null;
+	runInContext(source, createContext({
+		window: { __ModuleLoader__: { load(value) { descriptorWithFetch = value; } }, open() { return null; }, addEventListener() {}, removeEventListener() {} },
+		fetch: fetchImpl,
+		console,
+		setInterval: timers.setInterval,
+		clearInterval: timers.clearInterval,
+		setTimeout: timers.setTimeout,
+		clearTimeout: timers.clearTimeout
+	}));
+	const client = descriptorWithFetch.factory((name) => name === "react" ? react : {});
+	const regs = [];
+	const dictionaries = {};
+	client.apply({
+		locale: { register: (ns, dict) => { dictionaries[ns] = dict; return () => {}; }, bind: () => (key) => dictionaries["dsh-opendesign-plus"].zh[key] },
+		effect: (fn) => fn(),
+		slots: { inject: (_name, register) => register(), register: (options, component) => { regs.push({ options, component }); return () => {}; } }
+	});
+	const SidebarUsage = regs.find((entry) => entry.options.name === "sidebar.footer.action").component;
+	const t = (key) => dictionaries["dsh-opendesign-plus"].zh[key];
+	const btn = (tree, label) => findAll(tree, "button").find((node) => textOf(node) === label);
+
+	// 1. Initial load
+	react.render(SidebarUsage, { wide: true, t });
+	await flush();
+	let tree = react.render(SidebarUsage, { wide: true, t });
+	assert.equal(usageUrls.length, 1);
+	assert.equal(cardsCalls, 1);
+
+	// 2. Spend a reset card: shows success note and triggers forced usage + cards refresh
+	btn(tree, t("sw.resetUse")).props.onClick();
+	await flush();
+	tree = react.render(SidebarUsage, { wide: true, t });
+	await btn(tree, t("sw.resetConfirmUse")).props.onClick();
+	await flush();
+	tree = react.render(SidebarUsage, { wide: true, t });
+	assert.match(textOf(tree), /重置卡已使用：5 小时 已清空。/);
+	assert.equal(usageUrls.at(-1), "/dsh-opendesign-plus/usage?force=1");
+	assert.equal(cardsCalls, 2);
+
+	// 3. Auto-dismisses after 6 seconds without restarting
+	timers.tick(5999);
+	await flush();
+	assert.match(textOf(react.render(SidebarUsage, { wide: true, t })), /重置卡已使用/);
+	timers.tick(1);
+	await flush();
+	tree = react.render(SidebarUsage, { wide: true, t });
+	assert.doesNotMatch(textOf(tree), /重置卡已使用/);
+
+	// 4. Refresh immediately clears a success note
+	btn(tree, t("sw.resetUse")).props.onClick();
+	await flush();
+	tree = react.render(SidebarUsage, { wide: true, t });
+	await btn(tree, t("sw.resetConfirmUse")).props.onClick();
+	await flush();
+	tree = react.render(SidebarUsage, { wide: true, t });
+	assert.match(textOf(tree), /重置卡已使用/);
+	btn(tree, t("sw.refresh")).props.onClick();
+	await flush();
+	tree = react.render(SidebarUsage, { wide: true, t });
+	assert.doesNotMatch(textOf(tree), /重置卡已使用/);
+
+	// 5. Error note does NOT auto-dismiss after 6 seconds, and clears on Cancel / Refresh
+	useMode = "err";
+	btn(tree, t("sw.resetUse")).props.onClick();
+	await flush();
+	tree = react.render(SidebarUsage, { wide: true, t });
+	await btn(tree, t("sw.resetConfirmUse")).props.onClick();
+	await flush();
+	tree = react.render(SidebarUsage, { wide: true, t });
+	assert.match(textOf(tree), /重置卡使用失败：boom/);
+	timers.tick(6000);
+	await flush();
+	tree = react.render(SidebarUsage, { wide: true, t });
+	assert.match(textOf(tree), /重置卡使用失败：boom/);
+	btn(tree, t("sw.resetCancel")).props.onClick();
+	await flush();
+	tree = react.render(SidebarUsage, { wide: true, t });
+	assert.doesNotMatch(textOf(tree), /重置卡使用失败/);
+
+	// Also verify Refresh clears an error note
+	btn(tree, t("sw.resetUse")).props.onClick();
+	await flush();
+	tree = react.render(SidebarUsage, { wide: true, t });
+	await btn(tree, t("sw.resetConfirmUse")).props.onClick();
+	await flush();
+	tree = react.render(SidebarUsage, { wide: true, t });
+	assert.match(textOf(tree), /重置卡使用失败：boom/);
+	btn(tree, t("sw.refresh")).props.onClick();
+	await flush();
+	tree = react.render(SidebarUsage, { wide: true, t });
+	assert.doesNotMatch(textOf(tree), /重置卡使用失败/);
+});

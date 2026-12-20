@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { apply } from "../lib/index.js";
 
@@ -520,5 +523,112 @@ test("duplicate OpenDesign routes are surfaced and removable without touching si
 		assert.equal(replaced.length, 1, "refused removal must not write settings");
 	} finally {
 		globalThis.fetch = realFetch;
+	}
+});
+
+test("spending a reset card invalidates the cached usage quota", async () => {
+	const tempHome = await mkdtemp(join(tmpdir(), "odp-quota-cache-"));
+	const prevDshHome = process.env.DSH_HOME;
+	process.env.DSH_HOME = tempHome;
+	const routes = new Map();
+	const realFetch = globalThis.fetch;
+	let preflightCalls = 0;
+	let usedCredits = "40000";
+	globalThis.fetch = async (url, init) => {
+		const href = String(url);
+		if (href.endsWith("/models")) return { ok: true, status: 200, json: async () => GATEWAY_PAYLOAD };
+		if (href.includes("plans.json")) return { ok: true, status: 200, json: async () => PLANS_PAYLOAD };
+		if (href.includes("/workspaces/ws-1/billing/preflight")) {
+			preflightCalls += 1;
+			return {
+				ok: true,
+				status: 200,
+				json: async () => ({
+					codingPlan: {
+						eligible: true,
+						tier: "go",
+						windows: [
+							{ policyId: "p5", durationSeconds: 18000, usedCredits, limitCredits: "50000", remainingCredits: String(50000 - Number(usedCredits)) }
+						]
+					}
+				})
+			};
+		}
+		if (href.includes("/billing/summary")) {
+			return { ok: true, status: 200, json: async () => ({ membershipTier: "go", subscriptionStatus: "active" }) };
+		}
+		if (href.includes("/api/v1/reset-cards?") && (!init?.method || init.method === "GET")) {
+			return { ok: true, status: 200, json: async () => ({ items: [{ id: "card-1", state: "available", expiresAt: Date.now() + 86400000 }] }) };
+		}
+		if (href.endsWith("/api/v1/reset-cards/card-1/use") && init?.method === "POST") {
+			const sent = JSON.parse(String(init.body));
+			usedCredits = "0";
+			return {
+				ok: true,
+				status: 200,
+				json: async () => ({
+					state: "used",
+					cardId: "card-1",
+					workspaceId: sent.workspaceId,
+					operationId: sent.operationId,
+					windows: [{ durationSeconds: 18000 }]
+				})
+			};
+		}
+		return { ok: false, status: 404, json: async () => ({ error: "not stubbed: " + href }) };
+	};
+	const ctx = {
+		settings: {
+			describe: () => [
+				{ ns: "locale", value: { preference: "en" } },
+				{ ns: "dsh-opendesign-plus", value: { workspaceId: "ws-1", showUsage: true } }
+			],
+			configure: () => () => {},
+			get: (ns) => ns === "locale" ? { preference: "en" } : { workspaceId: "ws-1", showUsage: true }
+		},
+		effect: (fn) => { fn(); },
+		get: (name) => name === "credentials" ? { resolve: async () => ({ value: "vela_ctrl_test" }) } : undefined,
+		logger: { warn: () => {}, error: () => {}, info: () => {} },
+		webServer: { register: (route) => { routes.set(route.path, route.handler); }, tapIndex: () => {} },
+		llm: { listConfigurableProviders: () => [], registerAdapter: () => ({ replace: () => {} }) }
+	};
+	const getUsage = async () => {
+		const res = stubResponse();
+		await routes.get("/dsh-opendesign-plus/usage")({ method: "GET", url: "/dsh-opendesign-plus/usage", headers: {} }, res);
+		return JSON.parse(res.text);
+	};
+	try {
+		apply(ctx, { workspaceId: "ws-1", showUsage: true });
+		const first = await getUsage();
+		assert.equal(first.ok, true);
+		assert.equal(first.quota.windows[0].used, 40000);
+		assert.equal(preflightCalls, 1);
+
+		// Cached read before spending
+		const cached = await getUsage();
+		assert.equal(cached.quota.windows[0].used, 40000);
+		assert.equal(preflightCalls, 1);
+
+		// Spend a reset card
+		const useRes = stubResponse();
+		await routes.get("/dsh-opendesign-plus/reset-cards/use")({
+			method: "POST",
+			headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
+			on(ev, fn) { if (ev === "data") fn(Buffer.from("{}")); if (ev === "end") fn(); }
+		}, useRes);
+		const useBody = JSON.parse(useRes.text);
+		assert.equal(useBody.ok, true);
+		assert.equal(useBody.used, true);
+
+		// Non-forced usage read right after spend must bypass pre-reset cache
+		const after = await getUsage();
+		assert.equal(after.ok, true);
+		assert.equal(after.quota.windows[0].used, 0);
+		assert.equal(preflightCalls, 2);
+	} finally {
+		globalThis.fetch = realFetch;
+		if (prevDshHome === undefined) delete process.env.DSH_HOME;
+		else process.env.DSH_HOME = prevDshHome;
+		await rm(tempHome, { recursive: true, force: true });
 	}
 });

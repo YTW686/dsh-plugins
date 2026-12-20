@@ -587,6 +587,12 @@ export function apply(ctx, rawConfig = {}) {
 	const quotaCache = new Map();
 	/** @type {Map<string, Promise<any>>} */
 	const quotaInflight = new Map();
+	let quotaEpoch = 0;
+	const invalidateQuotaCache = () => {
+		quotaEpoch += 1;
+		quotaCache.clear();
+		quotaInflight.clear();
+	};
 	const QUOTA_CACHE_MS = 60000;
 	ctx.effect(() => ctx.webServer.register({
 		kind: "exact",
@@ -612,13 +618,14 @@ export function apply(ctx, rawConfig = {}) {
 				}
 				let pending = quotaInflight.get(cacheKey);
 				if (pending === undefined) {
+					const epoch = quotaEpoch;
 					pending = (async () => {
 						const controlKey = await resolveCredential(ctx, CONTROL_KEY_REF);
 						const quota = controlKey === undefined
 							? { ok: false, source: "account", windows: [], error: "not signed in to an OpenDesign account — use the OpenDesign account sign-in on this card" }
 							: await readAccountQuota({ controlKey, workspaceId: config.workspaceId, locale });
 						// a successful read is cached; a failure is not, so the next open retries
-						if (quota.ok === true) quotaCache.set(cacheKey, { at: Date.now(), value: quota });
+						if (quota.ok === true && epoch === quotaEpoch) quotaCache.set(cacheKey, { at: Date.now(), value: quota });
 						return quota;
 					})();
 					quotaInflight.set(cacheKey, pending);
@@ -687,6 +694,7 @@ export function apply(ctx, rawConfig = {}) {
 					const op = await readResetOperation(controlKey, pending);
 					if (op.kind === "landed") {
 						await clearPendingReset();
+						invalidateQuotaCache();
 						res.end(JSON.stringify({ ok: true, settled: true, used: true, cardId: pending.cardId, cleared: Array.isArray(op.body?.windows) ? op.body.windows.map((w) => /** @type {any} */ (w)?.name || windowLabel(/** @type {any} */ (w)?.durationSeconds)) : [] }));
 						return;
 					}
@@ -727,6 +735,7 @@ export function apply(ctx, rawConfig = {}) {
 					const outcome = operationOutcome(posted.body, spend);
 					if (outcome === "landed") {
 						await clearPendingReset();
+						invalidateQuotaCache();
 						const cleared = Array.isArray(posted.body?.windows) ? posted.body.windows.map((w) => /** @type {any} */ (w)?.name || windowLabel(/** @type {any} */ (w)?.durationSeconds)) : [];
 						res.end(JSON.stringify({ ok: true, used: true, cardId: spend.cardId, cleared }));
 						return;
