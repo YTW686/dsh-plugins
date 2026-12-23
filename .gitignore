@@ -3,5 +3,6 @@ node_modules/
 *.log
 .DS_Store
 scratch/
+artifacts/
 *.bak
 *.tmp
