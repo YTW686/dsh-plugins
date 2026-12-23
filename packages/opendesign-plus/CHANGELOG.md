@@ -1,5 +1,11 @@
 # dsh-opendesign-plus
 
+## 0.5.0
+
+### Minor Changes
+
+- Add a multi-account pool behind the existing `opendesign-plus` route: per-account credential references, legacy account migration, device sign-in for additional accounts, enable/disable/reorder/remove controls, per-account usage and reset cards with isolated pending records, automatic sticky-session routing with pre-output failover, and a strict manual routing mode. Reset cards are never spent automatically.
+
 ## 0.4.11
 
 ### Patch Changes

@@ -1,6 +1,7 @@
 // @ts-check
 
 import { MODEL_SOURCES, WIRE_PROTOCOLS, createConfigSchema } from "@yumusb/dsh-plugin-kit/config-schema";
+import { normalizeAccountList } from "./accounts.js";
 
 // A checkout-installed plugin may have no resolvable node_modules beyond
 // @yumusb/dsh-plugin-kit, so keep the settings schema delegating to the
@@ -28,6 +29,17 @@ export const DEFAULTS = Object.freeze({
 	/** Active workspace of the signed-in account (written on sign-in). */
 	workspaceId: "",
 	/**
+	 * Multi-account registry. Empty on a legacy profile, which is treated as
+	 * the implicit `legacy` account until the first account write.
+	 */
+	accounts: Object.freeze([]),
+	/** True once `accounts` is authoritative (including an intentionally empty list). */
+	accountsInitialized: false,
+	/** `auto` pools accounts behind this route; `manual` pins one selected account. */
+	routingMode: "auto",
+	/** Account used by manual routing; empty means the first enabled account. */
+	activeAccountId: "",
+	/**
 	 * `catalog` serves everything the live gateway lists while `models` is
 	 * empty; `selected` serves EXACTLY `models` (an empty list means nothing
 	 * enabled).
@@ -51,6 +63,9 @@ const SCALARS = Object.freeze({
 	showUsage: "boolean",
 	accountEmail: "string",
 	workspaceId: "string",
+	accountsInitialized: "boolean",
+	routingMode: "string",
+	activeAccountId: "string",
 	modelSource: "string",
 	retries: "number",
 	timeoutMs: "number",
@@ -63,7 +78,7 @@ export const Config = createConfigSchema({
 	vendor: "dsh-opendesign-plus",
 	defaults: DEFAULTS,
 	scalars: SCALARS,
-	extraValidate(value, issues) {
+	extraValidate(value, issues, source) {
 		if (typeof value.baseURL !== "string" || !/^https?:\/\/[^/]/.test(value.baseURL)) {
 			issues.push({ message: "baseURL must start with http:// or https://", path: ["baseURL"] });
 		}
@@ -73,5 +88,12 @@ export const Config = createConfigSchema({
 		if (!WIRE_PROTOCOLS.includes(/** @type {string} */ (value.defaultApi))) {
 			issues.push({ message: `defaultApi must be one of ${WIRE_PROTOCOLS.join(", ")}`, path: ["defaultApi"] });
 		}
+		if (!["auto", "manual"].includes(value.routingMode)) {
+			issues.push({ message: "routingMode must be auto or manual", path: ["routingMode"] });
+		}
+		if (typeof value.activeAccountId !== "string" || (value.activeAccountId.length > 0 && !/^[A-Za-z0-9_]{1,48}$/.test(value.activeAccountId))) {
+			issues.push({ message: "activeAccountId must be an account id or empty", path: ["activeAccountId"] });
+		}
+		value.accounts = normalizeAccountList(source.accounts, issues);
 	}
 });

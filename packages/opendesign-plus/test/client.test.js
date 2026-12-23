@@ -971,3 +971,110 @@ test("sidebar reset-card success note auto-dismisses and clears on refresh, whil
 	tree = react.render(SidebarUsage, { wide: true, t });
 	assert.doesNotMatch(textOf(tree), /重置卡使用失败/);
 });
+
+test("multi-account card lists each account with isolated controls and routing mode", () => {
+	const accounts = [
+		{ id: "legacy", label: "主账号", email: "a@example.com", enabled: true, runtimeConfigured: true, controlConfigured: true, legacy: true },
+		{ id: "acc_b", label: "备用", email: "b@example.com", enabled: false, runtimeConfigured: true, controlConfigured: true, legacy: false }
+	];
+	const react = makeReact({
+		0: {
+			ok: true, baseURL: "https://amr-link.open-design.ai/v1", defaultApi: "openai-completions", showUsage: true,
+			keyConfigured: true, accountConfigured: true, routingMode: "auto", activeAccountId: "", accounts
+		},
+		1: { ok: true, served: [], candidates: [], configured: [], conflicts: [] }
+	});
+	const { registrations, dictionaries } = mount(react);
+	const t = translator(dictionaries);
+	const Card = registrations.find((entry) => entry.options.name === "plugins.bundle.config").component;
+	const tree = react.render(Card, { t });
+	const text = textOf(tree);
+	assert.match(text, /主账号/);
+	assert.match(text, /备用/);
+	assert.match(text, /a@example\.com/);
+	assert.match(text, /b@example\.com/);
+	assert.ok(text.includes(t("accounts.title")));
+	assert.ok(text.includes(t("accounts.modeHintAuto")));
+	assert.ok(text.includes(t("accounts.disabled")));
+	const labels = findAll(tree, "button").map((button) => textOf(button));
+	assert.equal(labels.filter((label) => label === t("accounts.add")).length, 1);
+	assert.equal(labels.filter((label) => label === t("accounts.remove")).length, 2, "each account gets its own remove button");
+	assert.equal(labels.filter((label) => label === t("accounts.reauth")).length, 2);
+	assert.ok(labels.includes(t("accounts.disable")));
+	assert.ok(labels.includes(t("accounts.enable")));
+	assert.ok(labels.includes(t("accounts.modeAuto")));
+	assert.ok(labels.includes(t("accounts.modeManual")));
+	assert.equal(findAll(tree, "button").find((button) => textOf(button) === t("accounts.modeAuto")).props.disabled, true);
+});
+
+test("manual account mode marks the active account and offers switching to another enabled account", () => {
+	const accounts = [
+		{ id: "legacy", label: "主账号", email: "a@example.com", enabled: true, runtimeConfigured: true, controlConfigured: true },
+		{ id: "acc_b", label: "备用", email: "b@example.com", enabled: true, runtimeConfigured: true, controlConfigured: true }
+	];
+	const react = makeReact({
+		0: {
+			ok: true, baseURL: "https://amr-link.open-design.ai/v1", defaultApi: "openai-completions", showUsage: true,
+			keyConfigured: true, accountConfigured: true, routingMode: "manual", activeAccountId: "acc_b", accounts
+		},
+		1: { ok: true, served: [], candidates: [], configured: [], conflicts: [] }
+	});
+	const { registrations, dictionaries } = mount(react);
+	const t = translator(dictionaries);
+	const Card = registrations.find((entry) => entry.options.name === "plugins.bundle.config").component;
+	const tree = react.render(Card, { t });
+	const text = textOf(tree);
+	assert.ok(text.includes(t("accounts.modeHintManual")));
+	assert.ok(text.includes(t("accounts.active")));
+	const labels = findAll(tree, "button").map((button) => textOf(button));
+	assert.equal(labels.filter((label) => label === t("accounts.useThis")).length, 1, "only the non-active account offers Use this");
+	assert.equal(labels.filter((label) => label === t("accounts.active")).length, 0);
+});
+
+const POOL_USAGE = {
+	ok: true, source: "account", showUsage: true, disabled: undefined,
+	quota: { ok: true, source: "account", windows: [{ id: "18000", label: "5 小时", used: 20000, limit: 50000, remaining: 30000, usedPercent: 40, resetAt: null, durationSeconds: 18000 }], plan: null, error: null },
+	accounts: [
+		{ accountId: "legacy", label: "主账号", email: "a@example.com", enabled: true, exhausted: false, quota: { ok: true, windows: [{ id: "18000", label: "5 小时", used: 20000, limit: 50000, remaining: 30000, usedPercent: 40, resetAt: null, durationSeconds: 18000 }] } },
+		{ accountId: "acc_b", label: "备用", email: "b@example.com", enabled: true, exhausted: true, quota: { ok: true, windows: [{ id: "18000", label: "5 小时", used: 50000, limit: 50000, remaining: 0, usedPercent: 100, resetAt: null, durationSeconds: 18000 }] } }
+	]
+};
+
+test("sidebar pool view shows every account's own quota and asks which account a reset card belongs to", () => {
+	const cards = {
+		ok: true,
+		accounts: [
+			{ accountId: "legacy", ok: true, count: 1, firstExpiring: { expiresAt: Date.now() + 3600000 }, cards: [] },
+			{ accountId: "acc_b", ok: true, count: 2, firstExpiring: { expiresAt: Date.now() + 7200000 }, cards: [] }
+		]
+	};
+	const react = makeReact({ 0: POOL_USAGE, 6: cards });
+	const { registrations, dictionaries } = mount(react);
+	const t = translator(dictionaries);
+	const SidebarUsage = registrations.find((entry) => entry.options.name === "sidebar.footer.action").component;
+	const wide = { wide: true, t };
+	let tree = react.render(SidebarUsage, wide);
+	let text = textOf(tree);
+	assert.match(text, /主账号/);
+	assert.match(text, /备用/);
+	assert.ok(text.includes(t("accounts.exhausted")));
+	assert.ok(text.includes(t("sw.usedPct").replace("{pct}", "40")));
+	assert.ok(text.includes(t("sw.usedPct").replace("{pct}", "100")));
+	assert.equal(findAll(tree, "button").filter((button) => textOf(button) === t("sw.resetUse")).length, 2, "one reset action per account with cards");
+	assert.ok(text.includes(t("sw.resetCount").replace("{count}", "1")));
+	assert.ok(text.includes(t("sw.resetCount").replace("{count}", "2")));
+	// Confirmation names the account whose card will be spent.
+	findAll(tree, "button").find((button) => textOf(button) === t("sw.resetUse")).props.onClick();
+	tree = react.render(SidebarUsage, wide);
+	text = textOf(tree);
+	const confirmPrefix = t("sw.resetConfirmAccount").split("{date}")[0].replace("{account}", "主账号").replace("{count}", "1");
+	assert.ok(text.includes(confirmPrefix), "confirmation names 主账号 and its card count");
+	assert.ok(text.includes(t("sw.resetConfirmUse")));
+	assert.ok(findAll(tree, "button").filter((button) => textOf(button) === t("sw.resetConfirmUse")).length === 1);
+	// Collapsed rail reflects the worst window across the pool.
+	const rail = makeReact({ 0: POOL_USAGE });
+	const railMount = mount(rail);
+	const RailSidebar = railMount.registrations.find((entry) => entry.options.name === "sidebar.footer.action").component;
+	const railTree = rail.render(RailSidebar, { wide: false, t: translator(railMount.dictionaries) });
+	assert.equal(textOf(railTree), "100%");
+});
