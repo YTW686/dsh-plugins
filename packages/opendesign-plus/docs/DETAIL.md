@@ -41,4 +41,4 @@
 
 - Chat route only: image, video, and audio models are excluded from the chat picker.
 - Images are forwarded only to models declaring `image` input support, with scaling and request-size limits.
-- Requires DSH `>=0.1.0-rc.8 <0.4.0-0` and Node.js `>=22.19.0`.
+- Requires DSH `>=0.1.0-rc.8 <0.5.0-0` and Node.js `>=22.19.0`.

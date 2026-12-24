@@ -1,5 +1,11 @@
 # dsh-opendesign-plus
 
+## 0.5.1
+
+### Patch Changes
+
+- Restore loading on DSH 0.4.0-alpha.1: widen `engines.dsh` and the DSH peer ranges from `>=0.1.0-rc.8 <0.4.0-0` to `>=0.1.0-rc.8 <0.5.0-0` so the bundle is no longer refused with `incompatible-version`. On DSH 0.4 the existing `dsh.client` manifest and `./client` export are composed into the boot graph automatically; no client code changes are needed. Add a range regression test for 0.4.0-alpha.1.
+
 ## 0.5.0
 
 ### Minor Changes

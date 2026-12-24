@@ -16,7 +16,7 @@
 - 手动模式：固定使用指定账号，不自动换号
 - 重置卡必须指定账号并二次确认，永远不会自动消耗
 
-| 能力 | 上游 0.4.11 | 本 fork 0.5.0 |
+| 能力 | 上游 0.4.11 | 本 fork 0.5.1 |
 | --- | --- | --- |
 | 账号数量 | 单账号 | 多账号账号池 |
 | 额度与重置卡 | 单账号 | 逐账号隔离 |
@@ -27,10 +27,10 @@
 
 | 项目 | 状态 |
 | --- | --- |
-| 插件版本 | `dsh-opendesign-plus 0.5.0` |
+| 插件版本 | `dsh-opendesign-plus 0.5.1` |
 | 上游基线 | `dsh-opendesign-plus@0.4.11` |
-| 运行环境 | DSH `>=0.1.0-rc.8 <0.4.0-0`，Node.js ≥ 22.19.0 |
-| 自动化测试 | 295 项通过（monorepo 全量测试，0.5.0 发布前） |
+| 运行环境 | DSH `>=0.1.0-rc.8 <0.5.0-0`，Node.js ≥ 22.19.0 |
+| 自动化测试 | 296 项通过（monorepo 全量测试，0.5.1 发布前） |
 | 安装包 | 本地已构建并验证，GitHub Release 尚未发布 |
 | 真实多账号验证 | 自动化假网关已覆盖；真实第二账号的额度耗尽返回行为仍需实测确认 |
 
@@ -50,22 +50,22 @@ cd packages/opendesign-plus
 pnpm pack --pack-destination ../../artifacts
 ```
 
-然后把生成的 `artifacts/dsh-opendesign-plus-0.5.0.tgz` 安装到 DSH 的 desktop profile：
+然后把生成的 `artifacts/dsh-opendesign-plus-0.5.1.tgz` 安装到 DSH 的 desktop profile：
 
 ```powershell
 cd $env:USERPROFILE\.dsh\profiles\desktop
-pnpm add "file:<仓库路径>/artifacts/dsh-opendesign-plus-0.5.0.tgz"
+pnpm add "file:<仓库路径>/artifacts/dsh-opendesign-plus-0.5.1.tgz"
 ```
 
 重启 DSH 后生效。
 
 ### 从 GitHub Releases 安装（发布后可用）
 
-1. 从 [Releases](https://github.com/YTW686/dsh-plugins/releases) 下载 `dsh-opendesign-plus-0.5.0.tgz`
-2. 执行上面的 `pnpm add "file:<下载路径>/dsh-opendesign-plus-0.5.0.tgz"`
+1. 从 [Releases](https://github.com/YTW686/dsh-plugins/releases) 下载 `dsh-opendesign-plus-0.5.1.tgz`
+2. 执行上面的 `pnpm add "file:<下载路径>/dsh-opendesign-plus-0.5.1.tgz"`
 3. 重启 DSH
 
-> 0.5.0 的 Release 资产尚未上传；发布步骤见[维护与开发习惯](docs/MAINTAINING.zh.md)。
+> 0.5.1 的 Release 资产尚未上传；发布步骤见[维护与开发习惯](docs/MAINTAINING.zh.md)。
 
 ## 快速开始
 

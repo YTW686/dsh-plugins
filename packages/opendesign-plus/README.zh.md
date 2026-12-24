@@ -23,7 +23,7 @@
 
 ## 安装方式
 
-要求 DSH `0.1.0-rc.8` – `0.3.x` 及 Node.js ≥ 22.19.0。
+要求 DSH `>=0.1.0-rc.8 <0.5.0-0` 及 Node.js ≥ 22.19.0。
 
 ```bash
 # DSH 命令行（桌面端 / Web 端）
@@ -71,7 +71,7 @@ npm install dsh-opendesign-plus
 
 ## DSH 兼容性
 
-兼容 DSH `>=0.1.0-rc.8 <0.4.0-0` 与 Node.js ≥ 22.19.0（同时覆盖旧版 Settings 与 Loader Config / React 19），底层兼容性与协议桥接由 [`@yumusb/dsh-plugin-kit`](https://www.npmjs.com/package/@yumusb/dsh-plugin-kit) 提供。
+兼容 DSH `>=0.1.0-rc.8 <0.5.0-0` 与 Node.js ≥ 22.19.0（同时覆盖旧版 Settings 与 Loader Config / React 19），底层兼容性与协议桥接由 [`@yumusb/dsh-plugin-kit`](https://www.npmjs.com/package/@yumusb/dsh-plugin-kit) 提供。
 
 ## 注意事项
 
