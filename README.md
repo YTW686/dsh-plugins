@@ -47,14 +47,15 @@ git switch main
 pnpm install --frozen-lockfile
 pnpm -r test
 cd packages/opendesign-plus
-pnpm pack --pack-destination ../../artifacts
+$ver = (Get-Content package.json -Raw | ConvertFrom-Json).version
+pnpm pack --pack-destination "../../artifacts/packages/dsh-opendesign-plus/$ver"
 ```
 
-然后把生成的 `artifacts/dsh-opendesign-plus-0.5.1.tgz` 安装到 DSH 的 desktop profile：
+然后把生成的 `artifacts/packages/dsh-opendesign-plus/0.5.1/dsh-opendesign-plus-0.5.1.tgz` 安装到 DSH 的 desktop profile（本地发布包按「包名/版本号」归档，每个版本目录包含 tgz、`SHA256.txt`、`metadata.json`；规则见 [AGENTS.md](AGENTS.md)）：
 
 ```powershell
 cd $env:USERPROFILE\.dsh\profiles\desktop
-pnpm add "file:<仓库路径>/artifacts/dsh-opendesign-plus-0.5.1.tgz"
+pnpm add "file:<仓库路径>/artifacts/packages/dsh-opendesign-plus/0.5.1/dsh-opendesign-plus-0.5.1.tgz"
 ```
 
 重启 DSH 后生效。
@@ -62,7 +63,7 @@ pnpm add "file:<仓库路径>/artifacts/dsh-opendesign-plus-0.5.1.tgz"
 ### 从 GitHub Releases 安装（发布后可用）
 
 1. 从 [Releases](https://github.com/YTW686/dsh-plugins/releases) 下载 `dsh-opendesign-plus-0.5.1.tgz`
-2. 执行上面的 `pnpm add "file:<下载路径>/dsh-opendesign-plus-0.5.1.tgz"`
+2. 执行 `pnpm add "file:<下载路径>/dsh-opendesign-plus-0.5.1.tgz"`（或放入本地 `artifacts/packages/dsh-opendesign-plus/0.5.1/` 后用 `plugin_manager` 安装该版本目录里的 tgz）
 3. 重启 DSH
 
 > 0.5.1 的 Release 资产尚未上传；发布步骤见[维护与开发习惯](docs/MAINTAINING.zh.md)。

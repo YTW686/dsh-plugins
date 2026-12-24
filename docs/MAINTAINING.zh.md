@@ -1,7 +1,9 @@
 # 维护与开发习惯
 
 > 适用于本仓库（`YTW686/dsh-plugins`，个人 fork）中的 `packages/opendesign-plus`。
-> 目标：让后续每次优化都能安全地开发、测试、发布和回滚。最后更新：`0.5.0`。
+> 目标：让后续每次优化都能安全地开发、测试、发布和回滚。最后更新：`0.5.1`。
+>
+> **仓库级 AI 强制规则见根目录 [AGENTS.md](../AGENTS.md)**：本地发布包必须按 `artifacts/packages/<包目录名>/<版本号>/` 归档，版本目录只增不改。
 
 ## 1. 基本原则
 
@@ -118,7 +120,7 @@ git push origin main
 ### GitHub Release
 
 - 标签命名建议：`opendesign-plus-vX.Y.Z`（与上游 `dsh-opendesign-plus@X.Y.Z` 区分）。
-- Release 资产上传 `artifacts/dsh-opendesign-plus-X.Y.Z.tgz`；`artifacts/` 已被 `.gitignore` 忽略，不要提交 tarball。
+- Release 资产取自 `artifacts/packages/dsh-opendesign-plus/X.Y.Z/dsh-opendesign-plus-X.Y.Z.tgz`（同目录的 `SHA256.txt`、`metadata.json` 用于校验与版本对照）；`artifacts/` 已被 `.gitignore` 忽略，不要提交 tarball。归档规则见根 [AGENTS.md](../AGENTS.md)。
 - Release notes 摘要本版本新增、修复、升级注意和校验信息；细节链接到 CHANGELOG。
 
 ## 7. 版本发布清单
@@ -129,16 +131,19 @@ git push origin main
 2. **升版本号**：`packages/opendesign-plus/package.json` 的 `version` 改为新的语义化版本。
 3. **写 CHANGELOG**：在包内 `CHANGELOG.md` 顶部新增该版本条目。
 4. **更新 README / DETAIL**：检查“当前状态”、上游基线、功能差异、安装命令、配置表、限制说明、文档链接。
-5. **重新打包**：
+5. **重新打包并归档到版本目录**（规则见根 [AGENTS.md](../AGENTS.md)；版本目录只增不改，已存在的版本目录不要覆盖）：
    ```powershell
    cd packages/opendesign-plus
-   pnpm pack --pack-destination ../../artifacts
+   $ver = (Get-Content package.json -Raw | ConvertFrom-Json).version
+   $dir = "../../artifacts/packages/dsh-opendesign-plus/$ver"
+   New-Item -ItemType Directory -Force -Path $dir | Out-Null
+   pnpm pack --pack-destination $dir
    ```
-6. **检查产物**：确认 `artifacts/dsh-opendesign-plus-X.Y.Z.tgz` 包含新增 `lib/*.js`，且打包后的 `@yumusb/dsh-plugin-kit` 依赖已从 `workspace:^` 重写为真实版本范围。
+6. **检查产物并生成校验文件**：确认 `artifacts/packages/dsh-opendesign-plus/X.Y.Z/dsh-opendesign-plus-X.Y.Z.tgz` 包含新增 `lib/*.js`，且打包后的 `@yumusb/dsh-plugin-kit` 依赖已从 `workspace:^` 重写为真实版本范围；在同一版本目录写入 `SHA256.txt` 与 `metadata.json`（字段与格式见根 `AGENTS.md`）。不要再把 tgz 平铺到 `artifacts/` 根目录。
 7. **提交、推送、合并**：文档和版本改动与代码同一提交或相邻提交；先推功能分支，再快进合并并推送 `main`。
 8. **发布 GitHub Release**（尚未执行，需要确认后再做）：
    ```powershell
-   gh release create opendesign-plus-v0.5.0 artifacts/dsh-opendesign-plus-0.5.0.tgz --target main --title "dsh-opendesign-plus 0.5.0（多账号账号池）" --notes-file <发布说明文件>
+   gh release create opendesign-plus-v0.5.1 artifacts/packages/dsh-opendesign-plus/0.5.1/dsh-opendesign-plus-0.5.1.tgz --target main --title "dsh-opendesign-plus 0.5.1（DSH 0.4 兼容修复）" --notes-file <发布说明文件>
    ```
 9. **本地安装新包并重启 DSH**（见下一节）。
 10. **发布后验证**：卡片显示版本对应功能、旧账号免登录、添加第二个账号、额度/重置卡逐账号展示、自动模式实际请求走预期账号。
@@ -150,19 +155,20 @@ git push origin main
 
 ```powershell
 $profile = "$env:USERPROFILE\.dsh\profiles\desktop"
-$backup = "<仓库路径>\artifacts\profile-backup-<说明>"
+$backup = "<仓库路径>\artifacts\backups\profile-before-<说明>"
 New-Item -ItemType Directory -Force -Path $backup | Out-Null
 Copy-Item "$profile\package.json","$profile\pnpm-lock.yaml","$profile\pnpm-workspace.yaml" $backup -Force
 ```
 
-安装本地 tarball（在 profile 目录执行）：
+安装本地 tarball：优先用 DSH 的 `plugin_manager`（`action: "install_bundle"`，target 指向版本目录里的 tgz，例如 `artifacts/packages/dsh-opendesign-plus/X.Y.Z/dsh-opendesign-plus-X.Y.Z.tgz`），由它更新 profile 的 `package.json` / lockfile。下面的 CLI 方式仅作兜底，在 profile 目录执行：
 
 ```powershell
-pnpm add "file:<仓库路径>/artifacts/dsh-opendesign-plus-X.Y.Z.tgz"
+pnpm add "file:<仓库路径>/artifacts/packages/dsh-opendesign-plus/X.Y.Z/dsh-opendesign-plus-X.Y.Z.tgz"
 ```
 
 验证：
 
+- 先按版本目录里的 `SHA256.txt` 校验 tgz，并确认 tgz 内 `package/package.json` 的 `version` / `engines.dsh` 与目标一致。
 - 读取 `node_modules/dsh-opendesign-plus/package.json` 的 `version` 是否为新版本，新模块文件是否存在。
 - 比对安装目录 `lib/*.js` 与仓库源文件 SHA-256 是否一致。
 - 检查 profile 的 `package.json` 只改了目标插件依赖；检查 lockfile 差异，注意 pnpm 可能顺带升级无关传递依赖，必要时回退这些无关变化。
@@ -171,7 +177,7 @@ pnpm add "file:<仓库路径>/artifacts/dsh-opendesign-plus-X.Y.Z.tgz"
 回滚：
 
 1. 用备份恢复 `package.json`、`pnpm-lock.yaml`、`pnpm-workspace.yaml`。
-2. 在 profile 目录执行 `pnpm install --frozen-lockfile` 恢复旧依赖；或安装上一个已知正常的 tarball。
+2. 在 profile 目录执行 `pnpm install --frozen-lockfile` 恢复旧依赖；或用 `plugin_manager` 安装上一个已知正常版本目录里的 tgz（`artifacts/packages/dsh-opendesign-plus/<旧版本号>/...`），不要改动归档内容。
 3. 重启 DSH。
 
 ## 9. 同步上游更新
