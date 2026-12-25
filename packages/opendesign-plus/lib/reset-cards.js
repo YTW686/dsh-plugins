@@ -25,6 +25,7 @@ import { dirname, join } from "node:path";
 
 import { CONTROL_API_ORIGIN } from "./auth.js";
 import { dshHome } from "./usage.js";
+import { LEGACY_ACCOUNT_ID } from "./accounts.js";
 
 const USER_AGENT = "dsh-opendesign-plus/0.2.0";
 const CARDS_PATH = "/api/v1/reset-cards";
@@ -180,18 +181,27 @@ export async function readResetOperation(controlKey, pending, { fetchImpl = fetc
 
 /**
  * Read the pending spend record; `null` when none matches.
- * @param {{ env?: NodeJS.ProcessEnv }} [options]
- * @returns {Promise<{ cardId: string, workspaceId: string, operationId: string, startedAt: number }|null>}
+ * Each account has its own pending record, so an unresolved spend for A can
+ * never block or be mistaken for a spend by B. The legacy account keeps the
+ * original filename so an upgrade still settles a pre-existing record.
+ * @param {{ env?: NodeJS.ProcessEnv, accountId?: string }} [options]
+ * @returns {Promise<{ cardId: string, workspaceId: string, operationId: string, startedAt: number, accountId?: string }|null>}
  */
-export async function readPendingReset({ env = process.env } = {}) {
+export async function readPendingReset({ env = process.env, accountId = LEGACY_ACCOUNT_ID } = {}) {
 	try {
-		const raw = await readFile(pendingResetPath(env), "utf8");
+		const raw = await readFile(pendingResetPath(env, accountId), "utf8");
 		const value = JSON.parse(raw);
 		if (value !== null && typeof value === "object"
 			&& typeof value.cardId === "string" && value.cardId.length > 0
 			&& typeof value.workspaceId === "string" && value.workspaceId.length > 0
 			&& typeof value.operationId === "string" && value.operationId.length > 0) {
-			return { cardId: value.cardId, workspaceId: value.workspaceId, operationId: value.operationId, startedAt: typeof value.startedAt === "number" ? value.startedAt : 0 };
+			return {
+				cardId: value.cardId,
+				workspaceId: value.workspaceId,
+				operationId: value.operationId,
+				startedAt: typeof value.startedAt === "number" ? value.startedAt : 0,
+				...(typeof value.accountId === "string" && value.accountId.length > 0 ? { accountId: value.accountId } : {})
+			};
 		}
 	} catch {
 		// no record (or a torn one): treat as no pending spend
@@ -199,25 +209,31 @@ export async function readPendingReset({ env = process.env } = {}) {
 	return null;
 }
 
-/** @param {NodeJS.ProcessEnv} [env] */
-export function pendingResetPath(env = process.env) {
-	return join(dshHome(env), "dsh-opendesign-plus", "reset-pending.json");
+/**
+ * @param {NodeJS.ProcessEnv} [env]
+ * @param {string} [accountId]
+ */
+export function pendingResetPath(env = process.env, accountId = LEGACY_ACCOUNT_ID) {
+	const base = join(dshHome(env), "dsh-opendesign-plus");
+	if (!accountId || accountId === LEGACY_ACCOUNT_ID) return join(base, "reset-pending.json");
+	const safe = String(accountId).replace(/[^A-Za-z0-9_-]/g, "_");
+	return join(base, `reset-pending-${safe}.json`);
 }
 
 /**
- * @param {{ cardId: string, workspaceId: string, operationId: string, startedAt?: number }} pending
- * @param {{ env?: NodeJS.ProcessEnv }} [options]
+ * @param {{ cardId: string, workspaceId: string, operationId: string, startedAt?: number, accountId?: string }} pending
+ * @param {{ env?: NodeJS.ProcessEnv, accountId?: string }} [options]
  */
-export async function savePendingReset(pending, { env = process.env } = {}) {
-	const path = pendingResetPath(env);
+export async function savePendingReset(pending, { env = process.env, accountId = pending.accountId || LEGACY_ACCOUNT_ID } = {}) {
+	const path = pendingResetPath(env, accountId);
 	await mkdir(dirname(path), { recursive: true });
-	await writeFile(path, JSON.stringify({ ...pending, startedAt: pending.startedAt ?? Date.now() }), { encoding: "utf8", mode: 0o600 });
+	await writeFile(path, JSON.stringify({ ...pending, accountId, startedAt: pending.startedAt ?? Date.now() }), { encoding: "utf8", mode: 0o600 });
 }
 
-/** @param {{ env?: NodeJS.ProcessEnv }} [options] */
-export async function clearPendingReset({ env = process.env } = {}) {
+/** @param {{ env?: NodeJS.ProcessEnv, accountId?: string }} [options] */
+export async function clearPendingReset({ env = process.env, accountId = LEGACY_ACCOUNT_ID } = {}) {
 	try {
-		await unlink(pendingResetPath(env));
+		await unlink(pendingResetPath(env, accountId));
 	} catch {
 		// already gone
 	}

@@ -164,7 +164,32 @@ window.__ModuleLoader__.load({
 			"sw.resetUsed": "重置卡已使用{cleared}。",
 			"sw.resetCleared": "：{names} 已清空",
 			"sw.resetFailed": "重置卡使用失败：{msg}",
-			"sw.resetCardsFailed": "重置卡读取失败：{msg}"
+			"sw.resetCardsFailed": "重置卡读取失败：{msg}",
+			"sw.resetConfirmAccount": "用 {account} 的 1 张重置卡清空该账号当前用量窗口？它还剩 {count} 张，最近一张 {date} 到期。不可撤销。",
+			"accounts.title": "OpenDesign 账号池",
+			"accounts.badge": "{n} 个可用账号",
+			"accounts.empty": "还没有账号。点击「添加账号」登录第一个 OpenDesign 账号。",
+			"accounts.add": "添加账号",
+			"accounts.signedIn": "已登录",
+			"accounts.notSignedIn": "未登录",
+			"accounts.disabled": "已停用",
+			"accounts.active": "当前使用",
+			"accounts.enable": "启用",
+			"accounts.disable": "停用",
+			"accounts.moveUp": "上移",
+			"accounts.moveDown": "下移",
+			"accounts.reauth": "重新登录",
+			"accounts.remove": "移除",
+			"accounts.useThis": "设为当前",
+			"accounts.removeConfirm": "确定移除 OpenDesign 账号 {account} 吗？这会清除该账号保存在本机的密钥，其他账号不受影响。",
+			"accounts.removed": "已移除账号 {account}。",
+			"accounts.actionFailed": "账号操作失败：{msg}",
+			"accounts.routing": "选号方式",
+			"accounts.modeAuto": "自动接力",
+			"accounts.modeManual": "手动指定",
+			"accounts.modeHintAuto": "会话优先粘在同一个账号；额度不足或账号失效时，在输出任何内容之前换下一个可用账号。",
+			"accounts.modeHintManual": "新请求只使用当前选中的账号，不自动换号。",
+			"accounts.exhausted": "额度已用尽"
 		};
 		const en = {
 			"title": "OpenDesign Plus",
@@ -306,7 +331,32 @@ window.__ModuleLoader__.load({
 			"sw.resetUsed": "Reset card used{cleared}.",
 			"sw.resetCleared": ": {names} cleared",
 			"sw.resetFailed": "Reset card failed: {msg}",
-			"sw.resetCardsFailed": "Reset cards read failed: {msg}"
+			"sw.resetCardsFailed": "Reset cards read failed: {msg}",
+			"sw.resetConfirmAccount": "Use 1 reset card from {account} to clear that account's current usage windows? It has {count} card(s) left, the nearest expires {date}. This cannot be undone.",
+			"accounts.title": "OpenDesign account pool",
+			"accounts.badge": "{n} usable account(s)",
+			"accounts.empty": "No accounts yet. Click Add account to sign in your first OpenDesign account.",
+			"accounts.add": "Add account",
+			"accounts.signedIn": "Signed in",
+			"accounts.notSignedIn": "Not signed in",
+			"accounts.disabled": "Disabled",
+			"accounts.active": "Active",
+			"accounts.enable": "Enable",
+			"accounts.disable": "Disable",
+			"accounts.moveUp": "Move up",
+			"accounts.moveDown": "Move down",
+			"accounts.reauth": "Sign in again",
+			"accounts.remove": "Remove",
+			"accounts.useThis": "Use this",
+			"accounts.removeConfirm": "Remove OpenDesign account {account}? This clears the keys stored on this computer for that account only.",
+			"accounts.removed": "Removed account {account}.",
+			"accounts.actionFailed": "Account action failed: {msg}",
+			"accounts.routing": "Account routing",
+			"accounts.modeAuto": "Automatic pool",
+			"accounts.modeManual": "Manual account",
+			"accounts.modeHintAuto": "Sessions stick to one account; when it runs out of quota or fails, the next available account takes over only before any output has been streamed.",
+			"accounts.modeHintManual": "New requests use only the selected account. No automatic failover.",
+			"accounts.exhausted": "Quota exhausted"
 		};
 
 		const API = {
@@ -321,6 +371,8 @@ window.__ModuleLoader__.load({
 			loginStatus: "/dsh-opendesign-plus/login/status",
 			loginCancel: "/dsh-opendesign-plus/login/cancel",
 			logout: "/dsh-opendesign-plus/logout",
+			accountUpdate: "/dsh-opendesign-plus/accounts/update",
+			accountMove: "/dsh-opendesign-plus/accounts/move",
 			resetCards: "/dsh-opendesign-plus/reset-cards",
 			resetUse: "/dsh-opendesign-plus/reset-cards/use"
 		};
@@ -787,7 +839,7 @@ window.__ModuleLoader__.load({
 				}
 			};
 
-			const startLogin = async () => {
+			const startLogin = async (accountId) => {
 				loadSeqRef.current += 1;
 				setBusy("login");
 				setError(null);
@@ -797,7 +849,7 @@ window.__ModuleLoader__.load({
 				const { res, json } = await requestJson(API.loginStart, {
 					method: "POST",
 					headers: { "content-type": "application/json" },
-					body: "{}"
+					body: JSON.stringify(typeof accountId === "string" && accountId.length > 0 ? { accountId } : {})
 				});
 				setBusy("");
 				if (res.status === 0 || !json || json.ok !== true) {
@@ -1164,6 +1216,43 @@ window.__ModuleLoader__.load({
 				// eslint-disable-next-line react-hooks/exhaustive-deps
 			}, [showUsage]);
 
+			// ── account-pool management (multi-account config only) ──
+			const accountLabelOf = (account) => account.label || account.email || account.uid || account.id;
+			const accountRequest = async (url, body, okText) => {
+				if (busy !== "") return;
+				setBusy("account");
+				setLoginLine(null);
+				try {
+					const { res, json } = await requestJson(url, {
+						method: "POST",
+						headers: { "content-type": "application/json" },
+						body: JSON.stringify(body)
+					});
+					if (res.status === 0 || !json || json.ok !== true) {
+						setLoginLine({ kind: "err", text: interpolate(t("accounts.actionFailed"), { msg: errorTextOf(res, json) }) });
+						return;
+					}
+					setLoginLine({ kind: "ok", text: okText });
+					await loadAll({ resetPicks: false, withUsage: showUsage });
+					if (showUsage) void refreshUsage(true);
+					announceUsageRefresh();
+				} catch (error) {
+					setLoginLine({ kind: "err", text: interpolate(t("accounts.actionFailed"), { msg: String((error && error.message) || error) }) });
+				} finally {
+					setBusy("");
+				}
+			};
+			const saveRouting = (patch) => accountRequest(API.config, patch, t("status.saved"));
+			const updateAccount = (account, patch, okText) => accountRequest(API.accountUpdate, { accountId: account.id, ...patch }, okText || t("status.saved"));
+			const moveAccount = (account, direction) => accountRequest(API.accountMove, { accountId: account.id, direction }, t("status.saved"));
+			const removeAccount = async (account) => {
+				if (typeof window !== "undefined" && typeof window.confirm === "function" && !window.confirm(interpolate(t("accounts.removeConfirm"), { account: accountLabelOf(account) }))) return;
+				await accountRequest(API.logout, { accountId: account.id }, interpolate(t("accounts.removed"), { account: accountLabelOf(account) }));
+			};
+			const startAccountLogin = (account) => {
+				void startLogin(account.id);
+			};
+
 			const toggle = (id) => {
 				setPicked((previous) => {
 					const next = new Set(previous ?? []);
@@ -1298,6 +1387,98 @@ window.__ModuleLoader__.load({
 				]);
 			};
 
+			const accounts = config !== null && Array.isArray(config.accounts) ? config.accounts : null;
+			const accountsBlock = () => {
+				const list = accounts || [];
+				const mode = config.routingMode === "manual" ? "manual" : "auto";
+				const activeId = config.activeAccountId || (list[0] ? list[0].id : "");
+				const pending = loginState !== null && loginState.state === "pending";
+				const usable = list.filter((account) => account.enabled !== false && account.runtimeConfigured === true).length;
+				const rows = list.map((account, index) => {
+					const configured = account.runtimeConfigured === true;
+					const enabled = account.enabled !== false;
+					const label = accountLabelOf(account);
+					return h("div", { key: "acct-" + account.id, className: "odp-pending" }, [
+						h("div", { key: "main", className: "odp-row" }, [
+							h("b", { key: "name" }, label),
+							h("span", { key: "state", className: "odp-badge" }, configured ? t("accounts.signedIn") : t("accounts.notSignedIn")),
+							enabled ? null : h("span", { key: "off", className: "odp-badge" }, t("accounts.disabled")),
+							mode === "manual" && activeId === account.id ? h("span", { key: "active", className: "odp-badge" }, t("accounts.active")) : null
+						]),
+						account.label && account.email ? h("div", { key: "email", className: "odp-hint" }, account.email) : null,
+						h("div", { key: "ops", className: "odp-row" }, [
+							mode === "manual" && enabled && configured && activeId !== account.id
+								? h("button", { key: "use", type: "button", className: "odp-btn", disabled: busy !== "", onClick: () => { void saveRouting({ activeAccountId: account.id }); } }, t("accounts.useThis"))
+								: null,
+							configured ? h("button", { key: "toggle", type: "button", className: "odp-btn", disabled: busy !== "", onClick: () => { void updateAccount(account, { enabled: !enabled }, t("status.saved")); } }, enabled ? t("accounts.disable") : t("accounts.enable")) : null,
+							h("button", { key: "up", type: "button", className: "odp-btn", disabled: busy !== "" || index === 0, onClick: () => { void moveAccount(account, "up"); } }, t("accounts.moveUp")),
+							h("button", { key: "down", type: "button", className: "odp-btn", disabled: busy !== "" || index === list.length - 1, onClick: () => { void moveAccount(account, "down"); } }, t("accounts.moveDown")),
+							configured ? h("button", { key: "reauth", type: "button", className: "odp-btn", disabled: busy !== "", onClick: () => startAccountLogin(account) }, t("accounts.reauth")) : null,
+							h("button", { key: "remove", type: "button", className: "odp-btn", disabled: busy !== "", onClick: () => { void removeAccount(account); } }, t("accounts.remove"))
+						])
+					]);
+				});
+				return h("div", { key: "account", className: "odp-section" }, [
+					h("div", { key: "title", className: "odp-section-head" }, [
+						h("h3", { key: "text", className: "odp-section-title" }, t("accounts.title")),
+						h("span", { key: "status", className: "odp-badge" }, interpolate(t("accounts.badge"), { n: usable }))
+					]),
+					h("div", { key: "desc", className: "odp-hint" }, t("login.desc")),
+					list.length === 0 ? h("div", { key: "empty", className: "odp-hint" }, t("accounts.empty")) : null,
+					...rows,
+					list.length > 0 ? h("div", { key: "routing", className: "odp-field-group" }, [
+						h("span", { key: "l", className: "odp-label" }, t("accounts.routing")),
+						h("div", { key: "modes", className: "odp-row" }, [
+							h("button", { key: "auto", type: "button", className: mode === "auto" ? "odp-btn odp-primary" : "odp-btn", disabled: busy !== "" || mode === "auto", onClick: () => { void saveRouting({ routingMode: "auto" }); } }, t("accounts.modeAuto")),
+							h("button", { key: "manual", type: "button", className: mode === "manual" ? "odp-btn odp-primary" : "odp-btn", disabled: busy !== "" || mode === "manual", onClick: () => { void saveRouting({ routingMode: "manual" }); } }, t("accounts.modeManual"))
+						]),
+						h("span", { key: "hint", className: "odp-hint" }, mode === "auto" ? t("accounts.modeHintAuto") : t("accounts.modeHintManual"))
+					]) : null,
+					pending ? h("div", { key: "pending", className: "odp-pending" }, [
+						h("div", { key: "text", className: "odp-line" }, t("login.pending")),
+						h("div", { key: "codebox", className: "odp-code-box" }, [
+							h("span", { key: "lbl", className: "odp-label" }, t("login.code")),
+							h("code", { key: "code", className: "odp-code" }, loginState.userCode || "—"),
+							loginState.userCode ? h("button", { key: "copy", type: "button", className: "odp-btn", onClick: () => copyDeviceCode(loginState.userCode) }, copiedCode ? t("btn.copied") : t("btn.copy")) : null,
+							typeof loginState.expiresAt === "number" && loginState.expiresAt > nowMs
+								? h("span", { key: "exp", className: "odp-hint" }, interpolate(t("login.expiresIn"), { time: fmtDuration(loginState.expiresAt - nowMs, t) }))
+								: null
+						]),
+						loginState.url ? h("div", { key: "link", className: "odp-line", style: { wordBreak: "break-all" } }, h("a", { href: loginState.url, target: "_blank", rel: "noopener noreferrer" }, loginState.url)) : null,
+						popupBlocked ? h("div", { key: "popup", className: "odp-hint" }, t("login.popupBlocked")) : null,
+						h("div", { key: "wait", className: "odp-hint" }, t("login.waiting")),
+						h("div", { key: "buttons", className: "odp-row" }, [
+							loginState.url ? h("button", {
+								key: "open",
+								type: "button",
+								className: "odp-btn",
+								onClick: () => {
+									try {
+										const opened = window.open(loginState.url, "_blank", "noopener,noreferrer");
+										if (opened !== null && opened !== undefined) setPopupBlocked(false);
+									} catch {
+										setPopupBlocked(true);
+									}
+								}
+							}, t("login.open")) : null,
+							h("button", { key: "cancel", type: "button", className: "odp-btn", disabled: busy !== "", onClick: cancelLogin }, t("login.cancel"))
+						])
+					]) : null,
+					loginState !== null && loginState.state === "error"
+						? h("div", { key: "error", className: "odp-line odp-err", "aria-live": "polite", role: "alert" }, interpolate(t("login.failed"), { msg: String(loginState.error || "unknown error") }))
+						: null,
+					loginState !== null && (loginState.state === "expired" || loginState.state === "denied")
+						? h("div", { key: "expired", className: "odp-line odp-err", "aria-live": "polite", role: "alert" }, interpolate(t(loginState.state === "denied" ? "login.denied" : "login.expired"), { msg: String(loginState.error || loginState.state) }))
+						: null,
+					loginLine !== null
+						? h("div", { key: "lline", className: loginLine.kind === "ok" ? "odp-line odp-ok" : "odp-line odp-err", "aria-live": "polite", role: loginLine.kind === "ok" ? "status" : "alert" }, loginLine.text)
+						: null,
+					!pending ? h("div", { key: "buttons2", className: "odp-row" }, [
+						h("button", { key: "add", type: "button", className: list.length === 0 ? "odp-btn odp-primary" : "odp-btn", disabled: busy !== "", onClick: () => { void startLogin(); } }, busy === "login" ? t("login.waiting") : t("accounts.add"))
+					]) : null
+				]);
+			};
+
 			const accountEmail = (loginState !== null && loginState.state === "approved" && loginState.account && loginState.account.email)
 				|| (config !== null && typeof config.accountEmail === "string" ? config.accountEmail : "")
 				|| "";
@@ -1320,8 +1501,8 @@ window.__ModuleLoader__.load({
 				error === null ? null : h("div", { key: "error", className: "odp-line odp-err", "aria-live": "polite", role: "alert" }, interpolate(t("status.fetchFailed"), { msg: error })),
 				note === null ? null : h("div", { key: "note", className: note.kind === "ok" ? "odp-line odp-ok" : "odp-line odp-err", "aria-live": "polite", role: note.kind === "ok" ? "status" : "alert" }, note.text),
 
-				// ── OpenDesign account sign-in ──
-				h("div", { key: "account", className: "odp-section" }, [
+				// ── OpenDesign account sign-in (legacy single-account shape) ──
+				accounts !== null ? accountsBlock() : h("div", { key: "account", className: "odp-section" }, [
 					h("div", { key: "title", className: "odp-section-head" }, [
 						h("h3", { key: "text", className: "odp-section-title" }, t("login.title")),
 						h("span", { key: "status", className: "odp-badge" }, config === null ? t("loading") : keyConfigured ? t("key.configured") : t("key.missing"))
@@ -1629,6 +1810,7 @@ window.__ModuleLoader__.load({
 			const [resetting, setResetting] = react.useState(false);
 			const [resetNote, setResetNote] = react.useState(null);
 			const [enabled, setEnabled] = react.useState(usageEnabledSignal);
+			const [confirmResetAccount, setConfirmResetAccount] = react.useState(null);
 
 			react.useEffect(() => {
 				const onToggle = (value) => {
@@ -1722,6 +1904,176 @@ window.__ModuleLoader__.load({
 
 			if (enabled === false) return h("span", { style: { display: "none" } });
 			if (enabled !== true && data !== null && data.showUsage === false) return h("span", { style: { display: "none" } });
+
+			const useResetCardFor = async (accountId) => {
+				setResetting(true);
+				setResetNote(null);
+				const { res, json } = await requestJson(API.resetUse, {
+					method: "POST",
+					headers: { "content-type": "application/json" },
+					body: JSON.stringify({ accountId })
+				});
+				setResetting(false);
+				if (res.status === 0 || !json || json.ok !== true) {
+					setResetNote({ kind: "err", text: interpolate(t("sw.resetFailed"), { msg: errorTextOf(res, json) }) });
+					return;
+				}
+				setConfirmResetAccount(null);
+				const cleared = Array.isArray(json.cleared) && json.cleared.length > 0
+					? interpolate(t("sw.resetCleared"), { names: json.cleared.join(" / ") })
+					: "";
+				setResetNote({ kind: "ok", text: interpolate(t("sw.resetUsed"), { cleared }) });
+				forceRef.current = true;
+				setStamp((value) => value + 1);
+			};
+
+			// ── multi-account pool view ──
+			if (data !== null && data.disabled !== true && Array.isArray(data.accounts)) {
+				const entries = data.accounts;
+				const poolErrorText = error === null ? null : interpolate(t("sw.failed"), { msg: error });
+				const allWindows = [];
+				for (const entry of entries) {
+					if (entry.enabled !== false && entry.quota && entry.quota.ok === true && Array.isArray(entry.quota.windows)) allWindows.push(...entry.quota.windows);
+				}
+				if (!props || props.wide !== true) {
+					let badge = "OD";
+					let tip = t("sw.rail");
+					let cls = "odsw-rail";
+					if (allWindows.length > 0) {
+						const highestUsed = allWindows.reduce((max, window) => Math.max(max, usedPercentOf(window)), 0);
+						badge = Math.round(highestUsed) + "%";
+						tip += " · " + entries.map((entry) => {
+							const label = entry.label || entry.email || entry.accountId;
+							const quota = entry.quota && entry.quota.ok === true && Array.isArray(entry.quota.windows) ? entry.quota.windows : [];
+							return label + " " + quota.map((window) => interpolate(t("sw.usedPct"), { pct: Math.round(usedPercentOf(window)) })).join(" / ");
+						}).join(" · ");
+						if (highestUsed >= 90) cls += " crit";
+						else if (highestUsed >= 70) cls += " warn";
+					}
+					return h("div", { className: cls, title: tip, "aria-label": tip }, badge);
+				}
+				const cardsByAccount = new Map();
+				if (cards !== null && Array.isArray(cards.accounts)) {
+					for (const item of cards.accounts) cardsByAccount.set(item.accountId, item);
+				}
+				const sections = entries.map((entry) => {
+					const label = entry.label || entry.email || entry.accountId;
+					const quota = entry.quota !== null && typeof entry.quota === "object" ? entry.quota : null;
+					const windows = quota !== null && quota.ok === true && Array.isArray(quota.windows) ? [...quota.windows] : [];
+					windows.sort((left, right) => (left.durationSeconds ?? 0) - (right.durationSeconds ?? 0));
+					const rows = windows.map((window) => {
+						const pct = usedPercentOf(window);
+						const pctRounded = Math.round(pct);
+						const fill = pct >= 90 ? "odsw-fill crit" : pct >= 70 ? "odsw-fill warn" : "odsw-fill";
+						const winLabel = window.label || window.id;
+						return h("div", { key: "w-" + window.id, className: "odsw-row" }, [
+							h("div", { key: "label", className: "odsw-row-label" }, [
+								h("span", { key: "name" }, winLabel),
+								h("b", { key: "pct" }, interpolate(t("sw.usedPct"), { pct: pctRounded }))
+							]),
+							h("div", { key: "barline", className: "odsw-barline" }, [
+								h("div", {
+									key: "track",
+									className: "odsw-track",
+									role: "progressbar",
+									"aria-label": label + " " + winLabel,
+									"aria-valuemin": 0,
+									"aria-valuemax": 100,
+									"aria-valuenow": pctRounded
+								}, h("span", { className: fill, style: { width: pct + "%" } })),
+								typeof window.resetAt === "number" && window.resetAt > 0
+									? h("span", { key: "when", className: "odsw-when" }, interpolate(t("sw.resets"), { time: fmtDuration(window.resetAt - Date.now(), t) }))
+									: null
+							])
+						]);
+					});
+					const resetNodes = [];
+					if (cards !== null) {
+						const card = cardsByAccount.get(entry.accountId) ?? null;
+						if (card === null) {
+							if (cards.ok !== true) resetNodes.push(h("div", { key: "resets", className: "odsw-resets" }, h("span", { className: "odsw-err", title: String(cards.error || "") }, interpolate(t("sw.resetCardsFailed"), { msg: String(cards.error || "unknown error") }))));
+						} else if (card.ok !== true) {
+							resetNodes.push(h("div", { key: "resets", className: "odsw-resets" }, [
+								h("div", { key: "line", className: "odsw-resets-line" }, [
+									h("span", { key: "label", className: "odsw-resets-label" }, t("sw.resetLabel")),
+									h("span", { key: "err", className: "odsw-err", title: String(card.error || "") }, interpolate(t("sw.resetCardsFailed"), { msg: String(card.error || "unknown error") }))
+								])
+							]));
+						} else {
+							const count = typeof card.count === "number" ? card.count : 0;
+							const first = card.firstExpiring;
+							const expiry = first && typeof first.expiresAt === "number" ? fmtShortDate(first.expiresAt) : "";
+							const resetChildren = [
+								h("div", { key: "line", className: "odsw-resets-line" }, [
+									h("span", { key: "label", className: "odsw-resets-label" }, t("sw.resetLabel")),
+									h("b", { key: "count", className: "odsw-resets-count" }, interpolate(t("sw.resetCount"), { count }))
+								]),
+								h("div", { key: "meta", className: "odsw-resets-meta" }, [
+									h("span", { key: "expiry", className: "odsw-resets-expiry" }, count > 0 ? interpolate(t("sw.resetExpiry"), { date: expiry || "—" }) : t("sw.resetNone")),
+									count > 0 ? h("button", {
+										key: "use",
+										type: "button",
+										className: "odsw-resets-use",
+										disabled: resetting,
+										onClick: () => {
+											setResetNote(null);
+											setConfirmResetAccount(entry.accountId);
+										}
+									}, resetting ? t("sw.resetWorking") : t("sw.resetUse")) : null
+								])
+							];
+							if (confirmResetAccount === entry.accountId && count > 0) {
+								resetChildren.push(h("div", { key: "confirm", className: "odsw-resets-confirm" }, [
+									h("div", { key: "text" }, interpolate(t("sw.resetConfirmAccount"), { account: label, count, date: expiry || "—" })),
+									h("div", { key: "buttons", className: "odsw-resets-buttons" }, [
+										h("button", { key: "ok", type: "button", className: "odsw-resets-confirm-btn", disabled: resetting, onClick: () => { void useResetCardFor(entry.accountId); } }, resetting ? t("sw.resetWorking") : t("sw.resetConfirmUse")),
+										h("button", { key: "cancel", type: "button", className: "odsw-resets-cancel", disabled: resetting, onClick: () => { setConfirmResetAccount(null); setResetNote(null); } }, t("sw.resetCancel"))
+									])
+								]));
+							}
+							resetNodes.push(h("div", { key: "resets", className: "odsw-resets" }, resetChildren));
+						}
+					}
+					return h("div", { key: "pool-" + entry.accountId, className: "odsw-account", style: { display: "flex", flexDirection: "column", gap: "6px", paddingTop: "8px", borderTop: "1px solid var(--dsw-alias-border-l2)" } }, [
+						h("div", { key: "head", className: "odsw-row-label" }, [
+							h("span", { key: "name" }, label),
+							entry.enabled === false
+								? h("span", { key: "off", className: "odsw-when" }, t("accounts.disabled"))
+								: entry.exhausted === true
+									? h("span", { key: "out", className: "odsw-err" }, t("accounts.exhausted"))
+									: null
+						]),
+						...rows,
+						quota !== null && quota.ok !== true && quota.error
+							? h("div", { key: "quota-err", className: "odsw-err", title: String(quota.error), "aria-live": "polite" }, interpolate(t("sw.quotaFailed"), { msg: String(quota.error) }))
+							: null,
+						...resetNodes
+					]);
+				});
+				return h("div", { className: "odsw-widget" }, [
+					h("div", { key: "head", className: "odsw-head" }, [
+						h("b", { key: "title", className: "odsw-title" }, t("sw.title")),
+						h("button", {
+							key: "refresh",
+							type: "button",
+							className: "odsw-refresh",
+							title: t("sw.refresh"),
+							"aria-label": t("sw.refresh"),
+							"aria-busy": loading,
+							disabled: loading,
+							onClick: () => {
+								setResetNote(null);
+								forceRef.current = true;
+								setStamp((value) => value + 1);
+							}
+						}, t("sw.refresh"))
+					]),
+					poolErrorText === null ? null : h("div", { key: "error", className: "odsw-err", title: poolErrorText, "aria-live": "polite" }, poolErrorText),
+					entries.length === 0 ? h("div", { key: "empty", className: "odsw-note" }, t("accounts.empty")) : null,
+					...sections,
+					resetNote !== null ? h("div", { key: "note", className: resetNote.kind === "ok" ? "odsw-ok" : "odsw-err", title: resetNote.text, "aria-live": "polite" }, resetNote.text) : null
+				]);
+			}
 
 			const quota = data !== null && data.quota !== null && typeof data.quota === "object" ? data.quota : null;
 			const windows = quota !== null && quota.ok === true && Array.isArray(quota.windows) ? [...quota.windows] : [];

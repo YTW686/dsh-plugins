@@ -14,6 +14,7 @@
 
 - **独立路由 `opendesign-plus`**：注册为 **OpenDesign Plus**，不修改内置 `llm-pi-ai`。
 - **浏览器授权登录 + 一键退出**：通过设备授权完成登录，宿主自动保管控制密钥与推理密钥；支持随时退出登录并清理凭据缓存。
+- **多账号账号池**：同一个 `opendesign-plus` 路由可登录多个 OpenDesign 账号，按账号隔离凭据、模型目录、额度与重置卡；自动模式下会话粘性选号，额度不足或账号失效时在输出任何内容之前换下一个可用账号。
 - **实时模型目录与多协议支持**：自动拉取网关模型列表与上下文/输出/模态/套餐信息；同一基址支持 Chat Completions（默认）、Responses 与 Anthropic Messages。
 - **侧边栏用量与重置卡**：在左下角侧边栏（含折叠徽标）和插件卡片实时展示 5 小时 / 7 天额度窗口，统一按**已用百分比**展示进度条（与 Command Code、OpenCode GO 口径一致），同时保留剩余积分明细；支持二次确认一键使用重置卡清空当前限额，并与卡片开关即时联动。
 - **模型可用性检查**：一键探测所有已启用模型；对网关仍列出但提供方已下线的模型，可直接移除并保存。
@@ -22,7 +23,7 @@
 
 ## 安装方式
 
-要求 DSH `0.1.0-rc.8` – `0.3.x` 及 Node.js ≥ 22.19.0。
+要求 DSH `>=0.1.0-rc.8 <0.5.0-0` 及 Node.js ≥ 22.19.0。
 
 ```bash
 # DSH 命令行（桌面端 / Web 端）
@@ -42,6 +43,16 @@ npm install dsh-opendesign-plus
 3. 通过搜索、已启用/未启用及多模态筛选勾选需要启用的模型，点击 **启用所选**。
 4. 在模型选择器中选择 **OpenDesign Plus** 下的模型即可开始对话；可在左下角侧边栏查看额度和重置卡，或在对话中使用 `/opendesign-plus-usage`。
 
+## 多账号账号池
+
+- **旧账号自动迁移**：升级后原有单账号会作为 1 号成员继续使用原来的凭据引用名，不需要重新登录。
+- **添加更多账号**：在 **设置 → 插件 → OpenDesign Plus → OpenDesign 账号池** 点击 **添加账号**，再次完成设备授权即可。同一 uid/邮箱重新登录只刷新凭据，不产生重复账号。
+- **账号管理**：每个账号可单独启停、上移/下移、重新登录或移除；列表顺序就是自动选号的优先级。移除账号只清理该账号自己的凭据，存在未结算的重置卡操作时会拒绝移除。
+- **自动接力（`routingMode: "auto"`，默认）**：会话通过 `sessionId` 粘在同一个账号；按列表顺序优先选择，额度窗口耗尽或账号处于失败冷却时跳过。仅当还没有向 DSH 输出文字、思考或工具调用增量时才会无感换号；一旦开始输出，失败会直接上报，绝不拼接两个账号的回答。不同套餐的模型目录按账号读取，模型选择器展示并集，自动选号只考虑目录中包含该模型的账号。
+- **手动指定（`routingMode: "manual"`）**：新请求只使用 `activeAccountId` 指定的账号，不自动换号，适合明确想把某次工作花在指定套餐上的场景。
+- **按账号隔离的用量与重置卡**：侧边栏、卡片和 `/opendesign-plus-usage` 逐账号展示额度；使用重置卡必须明确指定 `accountId` 并在确认框中写明账号名。重置卡永远不会被自动消耗，待结算记录也按账号分文件保存。
+- **凭据不落配置**：配置文件只保存每个账号的运行时/控制密钥引用名，密钥值仍由 DSH 凭据服务保管，接口只返回是否已配置，不返回值。
+
 ## 常用配置
 
 可在 **设置 → 插件 → OpenDesign Plus** 或 `~/.dsh/settings.yaml` 的 `dsh-opendesign-plus` 命名空间下调整：
@@ -53,10 +64,14 @@ npm install dsh-opendesign-plus
 | `defaultApi` | `openai-completions` | 默认接口协议（`openai-completions`、`openai-responses`、`anthropic-messages`） |
 | `modelSource` | `catalog` | `catalog` 提供全部候选对话模型；`selected` 仅保留已勾选模型 |
 | `showUsage` | `true` | 控制侧边栏用量显示、卡片用量详情及后台轮询（关闭即停止后台请求） |
+| `routingMode` | `auto` | 多账号选号方式：`auto` 自动接力；`manual` 只用手动指定的账号 |
+| `activeAccountId` | `""` | 手动模式当前账号的 id；空表示第一个启用的账号 |
+
+> 说明：自动接力开启时，选号器可能按需读取各账号额度（带 60 秒缓存）；`showUsage: false` 仍会关闭侧边栏与卡片的后台轮询，但不会禁止自动选号所需的按需额度提示。手动模式不读取额度做选号。
 
 ## DSH 兼容性
 
-兼容 DSH `>=0.1.0-rc.8 <0.4.0-0` 与 Node.js ≥ 22.19.0（同时覆盖旧版 Settings 与 Loader Config / React 19），底层兼容性与协议桥接由 [`@yumusb/dsh-plugin-kit`](https://www.npmjs.com/package/@yumusb/dsh-plugin-kit) 提供。
+兼容 DSH `>=0.1.0-rc.8 <0.5.0-0` 与 Node.js ≥ 22.19.0（同时覆盖旧版 Settings 与 Loader Config / React 19），底层兼容性与协议桥接由 [`@yumusb/dsh-plugin-kit`](https://www.npmjs.com/package/@yumusb/dsh-plugin-kit) 提供。
 
 ## 注意事项
 

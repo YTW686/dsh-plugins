@@ -34,6 +34,8 @@ import {
 } from "@yumusb/dsh-plugin-kit/adapter-helpers";
 import { resolveEntry, servedEntries } from "./catalog.js";
 import { streamVia, toPiContext, toPiModel } from "./pi-wire.js";
+import { effectiveAccounts } from "./accounts.js";
+import { createAccountPool, streamWithFailover } from "./pool.js";
 
 export { imageRequestTarget };
 
@@ -47,10 +49,26 @@ export class OpenDesignAdapter extends LlmAdapter {
 	 * @param {() => readonly string[]} [dependencies.liveIds] - ids the gateway currently lists.
 	 * @param {() => Promise<unknown>} [dependencies.loadMetadata]
 	 * @param {() => ("zh"|"en")} [dependencies.locale]
+	 * @param {ReturnType<typeof createAccountPool>} [dependencies.pool]
+	 * @param {(accounts: Array<Record<string, any>>) => Promise<Map<string, any>>} [dependencies.loadPoolQuotas]
+	 * @param {(accountId: string, modelId: string) => boolean} [dependencies.supportsModel]
+	 * @param {{ warn?: (message: string) => void }} [dependencies.logger]
 	 */
-	constructor({ options, resolveApiKey, resolveAttachments, metadata, liveIds, loadMetadata, locale }) {
+	constructor({ options, resolveApiKey, resolveAttachments, metadata, liveIds, loadMetadata, locale, pool, loadPoolQuotas, supportsModel, logger }) {
 		super();
-		this.dependencies = { options, resolveApiKey, resolveAttachments, metadata, liveIds, loadMetadata, locale };
+		this.dependencies = {
+			options,
+			resolveApiKey,
+			resolveAttachments,
+			metadata,
+			liveIds,
+			loadMetadata,
+			locale,
+			pool: pool ?? createAccountPool(),
+			loadPoolQuotas,
+			supportsModel,
+			logger
+		};
 	}
 
 	/** The active UI language for displayed labels ("zh" | "en"). */
@@ -163,8 +181,41 @@ export class OpenDesignAdapter extends LlmAdapter {
 		if (route !== config.providerRoute) {
 			throw new LlmError(`route "${route}" is not served by this adapter`, "INVALID_REQUEST");
 		}
-		const key = await this.dependencies.resolveApiKey(config.apiKeyEnv);
-		assertUsableApiKey(key, "dsh-opendesign-plus", config.apiKeyEnv);
+		const pool = this.dependencies.pool;
+		const mode = config.routingMode === "manual" ? "manual" : "auto";
+		const accounts = effectiveAccounts(config);
+		const enabled = accounts.filter((account) => account.enabled !== false);
+		let quotas = new Map();
+		if (mode === "auto" && enabled.length > 0 && typeof this.dependencies.loadPoolQuotas === "function") {
+			try {
+				quotas = await this.dependencies.loadPoolQuotas(enabled) ?? quotas;
+			} catch {
+				// Quota is an optimisation for choosing the account; a control-plane
+				// hiccup must not block inference. Unknown quota simply stays eligible.
+				quotas = new Map();
+			}
+		}
+		const eligibleIds = mode === "auto" && typeof this.dependencies.supportsModel === "function"
+			? new Set(enabled.filter((account) => this.dependencies.supportsModel(account.id, options.model) !== false).map((account) => account.id))
+			: null;
+		const candidates = pool.candidates({
+			accounts,
+			mode,
+			activeAccountId: config.activeAccountId,
+			sessionId: options.sessionId,
+			model: options.model,
+			quotas,
+			eligibleIds
+		});
+		if (candidates.length === 0) {
+			if (mode === "manual") {
+				throw new LlmError("the selected OpenDesign account is missing or disabled — pick another account or switch routing to automatic", "MISSING_CREDENTIAL");
+			}
+			if (enabled.length === 0) {
+				throw new LlmError("no enabled OpenDesign account — sign in or enable an account in Settings → Plugins → OpenDesign Plus", "MISSING_CREDENTIAL");
+			}
+			throw new LlmError("no OpenDesign account is currently available — every enabled account is out of quota, cooling down after a failure, or lacks this model", "QUOTA");
+		}
 
 		const entry = config.models.find((candidate) => candidate.id === options.model) ?? { id: options.model };
 		const resolved = this.resolvedEntry(options.model, entry, this.uiLocale());
@@ -195,36 +246,50 @@ export class OpenDesignAdapter extends LlmAdapter {
 		});
 		const context = toPiContext({ options, images, api: resolved.api, provider: config.providerRoute });
 
-		const events = streamVia({
-			model,
-			context,
-			options: {
-				apiKey: key,
-				// pi-ai owns each protocol's own auth header. The gateway documents
-				// bearer auth for all three wires (verified with bearer on
-				// `/messages`), while the Anthropic SDK sends only `x-api-key`, so
-				// the messages wire gets an explicit bearer header alongside it, and
-				// `anthropic-version` because that wire requires it.
-				headers: {
-					...attributionHeaders(),
-					...(resolved.api === "anthropic-messages"
-						? { authorization: `Bearer ${key}`, "anthropic-version": "2023-06-01" }
-						: {})
-				},
-				// the harness owns retries (dsh-llm-retry); pi-ai must not add its own
-				maxRetries: 0,
-				// Without this the Anthropic SDK applies its own 10-minute default,
-				// so a stalled connection hangs the turn instead of failing fast.
-				timeoutMs: config.streamTimeoutMs,
-				...(effort !== undefined && effort !== "off" ? { reasoning: effort } : {}),
-				maxTokens,
-				...(typeof options.temperature === "number" ? { temperature: options.temperature } : {}),
-				...(options.signal !== undefined ? { signal: options.signal } : {})
-			}
-		});
+		const resolveApiKey = this.dependencies.resolveApiKey;
+		const attempt = async function* (account) {
+			// The credential is resolved per attempt and captured for this stream.
+			// A manual switch or account removal never changes a call already on the wire.
+			const key = await resolveApiKey(account.apiKeyEnv);
+			assertUsableApiKey(key, "dsh-opendesign-plus", account.apiKeyEnv);
+			const events = streamVia({
+				model,
+				context,
+				options: {
+					apiKey: key,
+					// pi-ai owns each protocol's own auth header. The gateway documents
+					// bearer auth for all three wires (verified with bearer on
+					// `/messages`), while the Anthropic SDK sends only `x-api-key`, so
+					// the messages wire gets an explicit bearer header alongside it, and
+					// `anthropic-version` because that wire requires it.
+					headers: {
+						...attributionHeaders(),
+						...(resolved.api === "anthropic-messages"
+							? { authorization: `Bearer ${key}`, "anthropic-version": "2023-06-01" }
+							: {})
+					},
+					// the harness owns retries (dsh-llm-retry); pi-ai must not add its own
+					maxRetries: 0,
+					// Without this the Anthropic SDK applies its own 10-minute default,
+					// so a stalled connection hangs the turn instead of failing fast.
+					timeoutMs: config.streamTimeoutMs,
+					...(effort !== undefined && effort !== "off" ? { reasoning: effort } : {}),
+					maxTokens,
+					...(typeof options.temperature === "number" ? { temperature: options.temperature } : {}),
+					...(options.signal !== undefined ? { signal: options.signal } : {})
+				}
+			});
+			for await (const chunk of events) yield chunk;
+		};
 
-		for await (const chunk of events) {
-			yield chunk;
-		}
+		yield* streamWithFailover({
+			candidates,
+			mode,
+			attempt,
+			pool,
+			model: options.model,
+			signal: options.signal,
+			logger: this.dependencies.logger
+		});
 	}
 }

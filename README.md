@@ -12,7 +12,7 @@ Unlike DSH's built-in `llm-pi-ai` routes (which read frozen package-bundled mode
 | [`dsh-opencode-go-plus`](https://www.npmjs.com/package/dsh-opencode-go-plus) | OpenCode Console OAuth device flow (multi-workspace) + legacy key | Chat Completions, Anthropic Messages, Responses | Rolling (5h) / weekly / monthly bars | `/opencode-go-plus-refresh`, `/opencode-go-plus-usage` | [EN](https://github.com/yumusb/dsh-plugins/blob/main/packages/opencode-go-plus/README.md) · [中文](https://github.com/yumusb/dsh-plugins/blob/main/packages/opencode-go-plus/README.zh.md) |
 | [`dsh-opendesign-plus`](https://www.npmjs.com/package/dsh-opendesign-plus) | OpenDesign device sign-in (control + runtime keys) | Chat Completions, Anthropic Messages, Responses | Rolling windows + 1-click reset cards | `/opendesign-plus-refresh`, `/opendesign-plus-usage` | [EN](https://github.com/yumusb/dsh-plugins/blob/main/packages/opendesign-plus/README.md) · [中文](https://github.com/yumusb/dsh-plugins/blob/main/packages/opendesign-plus/README.zh.md) |
 
-Supported DSH host range across all plugins: `>=0.1.0-rc.8 <0.4.0-0` on Node.js ≥ 22.19.0.
+Supported DSH host range: `>=0.1.0-rc.8 <0.5.0-0` for `dsh-opendesign-plus` (includes DSH 0.4.0-alpha.1); `>=0.1.0-rc.8 <0.4.0-0` for `dsh-commandcode-plus` and `dsh-opencode-go-plus`. Node.js ≥ 22.19.0.
 
 ## Quick Install
 
