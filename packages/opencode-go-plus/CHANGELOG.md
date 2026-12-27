@@ -1,5 +1,13 @@
 # dsh-opencode-go-plus
 
+## 1.4.7
+
+### Patch Changes
+
+- 21b15ff: Widen the shared DSH compatibility range to `>=0.1.0-rc.8 <0.5.0-0` across all three plugins, their host peer dependencies, and plugin-kit. Verified against DSH `0.4.0-rc.1` runtime exports and upgrade guides; no breaking surface used by these plugins changed in 0.4.
+- Updated dependencies [21b15ff]
+  - @yumusb/dsh-plugin-kit@0.3.3
+
 ## 1.4.6
 
 ### Patch Changes
