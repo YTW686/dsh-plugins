@@ -8,7 +8,7 @@
 import assert from "node:assert/strict";
 
 /** Supported DSH range enforced across all active `dsh-*-plus` plugins. */
-export const DSH_SUPPORTED_RANGE = ">=0.1.0-rc.8 <0.4.0-0";
+export const DSH_SUPPORTED_RANGE = ">=0.1.0-rc.8 <0.5.0-0";
 
 /** Host packages every `dsh-*-plus` plugin binds via `peerDependencies`. */
 export const DSH_HOST_PEERS = Object.freeze([

@@ -22,7 +22,7 @@ A standalone **OpenDesign** (Go subscription) LLM provider plugin for **DeepSeek
 
 ## Installation
 
-Requires DSH `0.1.0-rc.8` – `0.3.x` and Node.js ≥ 22.19.0.
+Requires DSH `0.1.0-rc.8` – `0.4.x` (verified on `0.4.0-rc.1`) and Node.js ≥ 22.19.0.
 
 ```bash
 # DSH CLI (Desktop or Web)
@@ -56,7 +56,7 @@ Adjustable from **Settings → Plugins → OpenDesign Plus** or `~/.dsh/settings
 
 ## DSH compatibility
 
-Supports DSH `>=0.1.0-rc.8 <0.4.0-0` on Node.js ≥ 22.19.0 (both legacy Settings and Loader Config / React 19), powered by [`@yumusb/dsh-plugin-kit`](https://www.npmjs.com/package/@yumusb/dsh-plugin-kit).
+Supports DSH `>=0.1.0-rc.8 <0.5.0-0` on Node.js ≥ 22.19.0 (verified through `0.4.0-rc.1`, with both legacy Settings and Loader Config / React 19), powered by [`@yumusb/dsh-plugin-kit`](https://www.npmjs.com/package/@yumusb/dsh-plugin-kit).
 
 ## Notes
 

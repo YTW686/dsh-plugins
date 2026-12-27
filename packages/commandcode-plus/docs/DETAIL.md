@@ -40,4 +40,4 @@
 - The provider is configured here, not in **Settings → Models**; the chat model picker reads the adapter route directly.
 - A `403 upgrade_required` on the provider channel usually means the plan needs `alpha` or an upgrade. The alpha endpoint is undocumented and may change without notice.
 - If no models appear, check whether `modelSource` is `selected` with an empty selection, or run `/commandcode-plus-refresh`.
-- Requires DSH `>=0.1.0-rc.8 <0.4.0-0` and Node.js `>=22.19.0`.
+- Requires DSH `>=0.1.0-rc.8 <0.5.0-0` (verified through `0.4.0-rc.1`) and Node.js `>=22.19.0`.

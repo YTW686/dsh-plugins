@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { assertDshPluginManifest } from "@yumusb/dsh-plugin-kit/testing";
+import { DSH_SUPPORTED_RANGE, assertDshPluginManifest } from "@yumusb/dsh-plugin-kit/testing";
 
 test("package publishes DSH-localized Command Code metadata", async () => {
 	const manifest = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
@@ -35,8 +35,8 @@ test("package publishes DSH-localized Command Code metadata", async () => {
 	// DSH >= 0.2 decides from `engines.dsh` alone and ignores peerDependencies;
 	// the 0.3 line (currently 0.3.0-rc.1) is the release this package is
 	// verified against.
-	assert.equal(manifest.engines.dsh, ">=0.1.0-rc.8 <0.4.0-0");
-	const dshPeerRange = ">=0.1.0-rc.8 <0.4.0-0";
+	assert.equal(manifest.engines.dsh, DSH_SUPPORTED_RANGE);
+	const dshPeerRange = DSH_SUPPORTED_RANGE;
 	for (const peer of ["@deepseek-ai/dsh-credentials", "@deepseek-ai/dsh-launch-environment", "@deepseek-ai/dsh-llm"]) {
 		assert.equal(manifest.peerDependencies[peer], dshPeerRange);
 	}
