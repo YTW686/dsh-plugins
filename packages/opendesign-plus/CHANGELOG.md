@@ -1,5 +1,16 @@
 # dsh-opendesign-plus
 
+## 0.5.0
+
+### Minor Changes
+
+- d580529: Add international and China region support to OpenDesign: choose the region in the card, keep isolated credential slots, account metadata, gateway URLs, model selections and quota/reset-card state per region, use domestic auth/control/gateway/catalog endpoints for `go.opendesign.cn`, and extend the shared config schema with multiple validated model arrays.
+
+### Patch Changes
+
+- Updated dependencies [d580529]
+  - @yumusb/dsh-plugin-kit@0.4.0
+
 ## 0.4.12
 
 ### Patch Changes

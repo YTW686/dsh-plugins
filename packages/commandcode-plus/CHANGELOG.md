@@ -1,5 +1,12 @@
 # dsh-commandcode-plus
 
+## 0.3.8
+
+### Patch Changes
+
+- Updated dependencies [d580529]
+  - @yumusb/dsh-plugin-kit@0.4.0
+
 ## 0.3.7
 
 ### Patch Changes
