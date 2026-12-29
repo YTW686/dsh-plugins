@@ -76,8 +76,10 @@ export function validateModelEntry(entry) {
  * @param {Record<string, any>} opts.defaults - Full default config object (must include `models`).
  * @param {Record<string, "string"|"number"|"boolean">} opts.scalars - Scalar field types.
  * @param {(value: Record<string, any>, issues: Array<{ message: string, path: string[] }>, source: Record<string, unknown>) => void} [opts.extraValidate]
+ * @param {string[]} [opts.modelFields] - model-array fields; defaults to `["models"]`.
  */
-export function createConfigSchema({ vendor, defaults, scalars, extraValidate }) {
+export function createConfigSchema({ vendor, defaults, scalars, extraValidate, modelFields }) {
+	const arrayFields = Array.isArray(modelFields) && modelFields.length > 0 ? modelFields : ["models"];
 	/** @param {unknown} input */
 	function validate(input) {
 		if (input !== undefined && input !== null && (typeof input !== "object" || Array.isArray(input))) {
@@ -103,24 +105,26 @@ export function createConfigSchema({ vendor, defaults, scalars, extraValidate })
 		if (typeof extraValidate === "function") {
 			extraValidate(value, issues, source);
 		}
-		const models = source.models;
-		if (models === undefined || models === null) value.models = [];
-		else if (!Array.isArray(models)) issues.push({ message: "expected array", path: ["models"] });
-		else {
-			/** @type {Array<Record<string, unknown>>} */
-			const entries = [];
-			models.forEach((entry, index) => {
-				const result = validateModelEntry(entry);
-				if (result.issues !== undefined) {
-					for (const issue of result.issues) {
-						issues.push({
-							message: issue.message,
-							path: [`models.${index}${issue.path.length > 0 ? `.${issue.path.join(".")}` : ""}`]
-						});
-					}
-				} else entries.push(result.entry);
-			});
-			value.models = entries;
+		for (const field of arrayFields) {
+			const models = source[field];
+			if (models === undefined || models === null) value[field] = [];
+			else if (!Array.isArray(models)) issues.push({ message: "expected array", path: [field] });
+			else {
+				/** @type {Array<Record<string, unknown>>} */
+				const entries = [];
+				models.forEach((entry, index) => {
+					const result = validateModelEntry(entry);
+					if (result.issues !== undefined) {
+						for (const issue of result.issues) {
+							issues.push({
+								message: issue.message,
+								path: [`${field}.${index}${issue.path.length > 0 ? `.${issue.path.join(".")}` : ""}`]
+							});
+						}
+					} else entries.push(result.entry);
+				});
+				value[field] = entries;
+			}
 		}
 		return issues.length > 0 ? { issues } : { value };
 	}
@@ -151,10 +155,12 @@ export function createConfigSchema({ vendor, defaults, scalars, extraValidate })
 			dict[key] = id;
 			id += 1;
 		}
-		const modelsId = id;
-		refs[modelsId] = { type: "array" };
-		dict.models = modelsId;
-		const rootId = modelsId + 1;
+		for (const field of arrayFields) {
+			refs[id] = { type: "array" };
+			dict[field] = id;
+			id += 1;
+		}
+		const rootId = id;
 		refs[rootId] = { type: "object", meta: { default: {} }, dict };
 		return { uid: rootId, refs };
 	};

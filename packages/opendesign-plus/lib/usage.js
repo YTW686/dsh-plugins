@@ -11,7 +11,8 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-import { CONTROL_API_ORIGIN, fetchCurrentWorkspace } from "./auth.js";
+import { fetchCurrentWorkspace } from "./auth.js";
+import { controlApiOrigin, normalizeRegion } from "./regions.js";
 
 /** Where plugin runtime state lives (DSH home, overridable like the CLI). */
 export function dshHome(env = process.env) {
@@ -171,10 +172,10 @@ export function normalizeQuota({ windows, plan, wallet, source, error = null, lo
  * All three carry `Authorization: Bearer <controlKey>`; the first is skipped
  * when a workspace id is already configured. Credits arrive as strings of
  * digits and may be large; only display values are converted to numbers.
- * @param {{ controlKey: string, workspaceId?: string, timeoutMs?: number, fetchImpl?: typeof fetch, locale?: "zh"|"en", now?: number }} input
+ * @param {{ controlKey: string, workspaceId?: string, timeoutMs?: number, fetchImpl?: typeof fetch, locale?: "zh"|"en", now?: number, region?: unknown }} input
  * @returns {Promise<Record<string, any>>}
  */
-export async function readAccountQuota({ controlKey, workspaceId = "", timeoutMs = 20000, fetchImpl = fetch, locale = "zh", now = Date.now() }) {
+export async function readAccountQuota({ controlKey, workspaceId = "", timeoutMs = 20000, fetchImpl = fetch, locale = "zh", now = Date.now(), region = "global" }) {
 	if (typeof controlKey !== "string" || controlKey.length === 0) {
 		return normalizeQuota({ source: "account", locale, error: "not signed in to an OpenDesign account" });
 	}
@@ -184,9 +185,10 @@ export async function readAccountQuota({ controlKey, workspaceId = "", timeoutMs
 		"user-agent": "dsh-opendesign-plus/0.1.0"
 	};
 	try {
+		const regionId = normalizeRegion(region);
 		let id = workspaceId;
-		if (id.length === 0) id = (await fetchCurrentWorkspace({ controlKey, fetchImpl, timeoutMs })).id;
-		const base = `${CONTROL_API_ORIGIN}/api/v1`;
+		if (id.length === 0) id = (await fetchCurrentWorkspace({ controlKey, fetchImpl, timeoutMs, region: regionId })).id;
+		const base = `${controlApiOrigin(regionId)}/api/v1`;
 		const preRes = await fetchImpl(`${base}/workspaces/${encodeURIComponent(id)}/billing/preflight`, {
 			headers,
 			signal: AbortSignal.timeout(timeoutMs)

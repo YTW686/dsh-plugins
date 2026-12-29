@@ -4,6 +4,7 @@
 
 - **独立路由 `opendesign-plus`**：在模型选择器中显示为 **OpenDesign Plus**，不修改内置 `llm-pi-ai`。
 - **浏览器设备授权登录**：在浏览器完成一次授权，插件自动把控制密钥与推理密钥保存到 DSH 凭据存储；退出登录会清理凭据和缓存账号数据。
+- **国际站 / 国内站地区选择**：登录前可选择国际站或 **国内站**（`go.opendesign.cn`）。凭据、账号信息、网关、模型、目录与额度/重置卡按地区隔离；同一时间只有一个活跃地区，切换地区会保留另一地区已保存的登录。
 - **实时模型目录与多协议支持**：从网关读取模型、上下文/输出上限、模态与套餐信息，并按模型使用 Chat Completions、Responses 或 Anthropic Messages 协议。
 - **侧边栏用量与重置卡**：以**已用百分比**展示 5 小时 / 7 天额度窗口（同时保留剩余积分明细），展示重置卡数量、最近到期时间，并支持二次确认后直接使用。折叠徽标、侧边栏和配置卡片保持同步。
 - **模型可用性检查**：向已启用模型发送零 token 探测请求，发现提供方已下线的模型时可一键移除并保存。
@@ -12,7 +13,7 @@
 
 ## 快速使用
 
-1. 打开 **设置 → 插件 → OpenDesign Plus**，点击 **登录 OpenDesign 账号**。
+1. 打开 **设置 → 插件 → OpenDesign Plus**，先选择 **国际站** 或 **国内站**，再点击 **登录 OpenDesign 账号**。
 2. 核对设备授权码，并在浏览器授权页批准登录。
 3. 刷新并在卡片中勾选需要的模型，点击 **启用所选**。
 4. 在对话模型选择器中选择 **OpenDesign Plus** 下的模型；可在侧边栏查看额度与重置卡，或使用 `/opendesign-plus-usage`。
@@ -28,7 +29,8 @@
 | 字段 | 默认值 | 说明 |
 | --- | --- | --- |
 | `providerRoute` | `opendesign-plus` | 模型选择器中的路由键 |
-| `baseURL` | `https://amr-link.open-design.ai/v1` | OpenDesign 网关基址 |
+| `region` | `global` | 当前地区：`global`（国际站）或 `cn`（国内站）；凭据、模型与账号信息按地区隔离 |
+| `baseURL` | `https://amr-link.open-design.ai/v1` | 当前网关基址；国内站默认为 `https://api.opendesign.cn/v1` |
 | `defaultApi` | `openai-completions` | 默认接口协议：`openai-completions`、`openai-responses` 或 `anthropic-messages` |
 | `modelSource` | `catalog` | `catalog` 提供可用对话模型；`selected` 仅提供已启用模型 |
 | `showUsage` | `true` | 控制侧边栏用量组件及额度/重置卡读取；设为 `false` 会在宿主侧彻底关闭 |

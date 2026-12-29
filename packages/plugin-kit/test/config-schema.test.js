@@ -54,3 +54,23 @@ test("createConfigSchema validates fields, runs extraValidate, and generates exa
 	assert.equal(schemaJson.refs[schemaJson.uid].dict.baseURL, 2);
 	assert.equal(schemaJson.refs[schemaJson.refs[schemaJson.uid].dict.models].type, "array");
 });
+
+test("createConfigSchema supports multiple validated model arrays via modelFields", () => {
+	const defaults = Object.freeze({ providerRoute: "demo-plus", modelSource: "catalog", cnModelSource: "catalog", models: Object.freeze([]), cnModels: Object.freeze([]) });
+	const Config = createConfigSchema({
+		vendor: "dsh-demo-plus",
+		defaults,
+		scalars: { providerRoute: "string", modelSource: "string", cnModelSource: "string" },
+		modelFields: ["models", "cnModels"]
+	});
+	const parsed = Config({ models: [{ id: "global-model" }], cnModels: [{ id: "cn-model", api: "openai-completions" }] });
+	assert.deepEqual(parsed.models, [{ id: "global-model" }]);
+	assert.deepEqual(parsed.cnModels, [{ id: "cn-model", api: "openai-completions" }]);
+	assert.throws(() => Config({ cnModels: [{ id: "m", api: "bad" }] }), /cnModels\.0\.api/);
+	const schemaJson = Config.toJSON();
+	const dict = schemaJson.refs[schemaJson.uid].dict;
+	assert.equal(schemaJson.refs[dict.models].type, "array");
+	assert.equal(schemaJson.refs[dict.cnModels].type, "array");
+	assert.notEqual(dict.models, dict.cnModels);
+	assert.ok(schemaJson.uid > dict.models && schemaJson.uid > dict.cnModels);
+});

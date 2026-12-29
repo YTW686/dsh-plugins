@@ -98,6 +98,31 @@ test("the pending reset record round-trips under DSH_HOME with mode 600 and can 
 	assert.equal(read.workspaceId, "w1");
 	assert.equal(read.operationId, "op-1");
 	assert.equal(typeof read.startedAt, "number");
+	assert.equal(read.region, "global");
+	const cn = { cardId: "c2", workspaceId: "w2", operationId: "op-2", region: "cn" };
+	await savePendingReset(cn, { env });
+	assert.equal((await readPendingReset({ env })).region, "cn");
 	await clearPendingReset({ env });
 	assert.equal(await readPendingReset({ env }), null);
+});
+
+test("domestic reset-card reads and operations use api.opendesign.cn", async () => {
+	const calls = [];
+	const fetchImpl = async (url, init) => {
+		const href = String(url);
+		calls.push(href);
+		if (href.includes("/api/v1/reset-cards?")) return json({ items: [] });
+		if (href.includes("/api/v1/reset-cards/c1/use")) return json({ state: "used" });
+		if (href.includes("/api/v1/reset-operations/op-1")) return json({ state: "used", operationId: "op-1", cardId: "c1", workspaceId: "w1" });
+		return json({ error: "not stubbed" }, 404);
+	};
+	const listed = await fetchResetCards("vela_ctrl_cn", { region: "cn", fetchImpl });
+	assert.equal(listed.ok, true);
+	const pending = { cardId: "c1", workspaceId: "w1", operationId: "op-1" };
+	const op = await readResetOperation("vela_ctrl_cn", pending, { region: "cn", fetchImpl });
+	assert.equal(op.kind, "landed");
+	const { postResetCard } = await import("../lib/reset-cards.js");
+	const posted = await postResetCard("vela_ctrl_cn", pending, { region: "cn", fetchImpl });
+	assert.equal(posted.ok, true);
+	assert.ok(calls.every((url) => url.startsWith("https://api.opendesign.cn/api/v1/")));
 });

@@ -487,6 +487,7 @@ test("approving login survives a slow initial load and refreshes the card immedi
 		for (let i = 0; i < 16; i++) await Promise.resolve();
 	};
 	let phase = "idle";
+	let region = "global";
 	let infoCalls = 0;
 	let releaseInitialInfo = null;
 	const initialInfoGate = new Promise((resolve) => { releaseInitialInfo = resolve; });
@@ -494,33 +495,40 @@ test("approving login survives a slow initial load and refreshes the card immedi
 	const approvalInfoGate = new Promise((resolve) => { releaseApprovalInfo = resolve; });
 	const config = () => ({
 		ok: true,
-		baseURL: "https://amr-link.open-design.ai/v1",
+		region,
+		baseURL: region === "cn" ? "https://api.opendesign.cn/v1" : "https://amr-link.open-design.ai/v1",
 		defaultApi: "openai-completions",
 		showUsage: true,
-		keyConfigured: phase === "approved",
-		accountConfigured: phase === "approved",
-		accountEmail: phase === "approved" ? "user@example.com" : ""
+		keyConfigured: region === "global" && phase === "approved",
+		accountConfigured: region === "global" && phase === "approved",
+		accountEmail: region === "global" && phase === "approved" ? "user@example.com" : ""
 	});
 	const info = () => ({ ok: true, modelSource: "catalog", fromCatalog: true, served: [], configured: [], candidates: [], conflicts: [] });
 	// Simulate the host plugin being re-applied after credentials + settings
 	// were stored: its in-memory device-flow state resets to idle, while
 	// credentials remain configured. The pending poll therefore sees idle
 	// (not approved); recovery must come from the idle reconcile path.
-	const loginStatus = () => phase === "approved"
-		? { ok: true, state: "idle", error: null, account: null, workspaceId: null, accountConfigured: true, accountEmail: "user@example.com" }
-		: { ok: true, state: phase, error: null, account: null, workspaceId: null, accountConfigured: false };
+	const loginStatus = () => region === "global" && phase === "approved"
+		? { ok: true, region, state: "idle", error: null, account: null, workspaceId: null, accountConfigured: true, accountEmail: "user@example.com" }
+		: { ok: true, region, state: region === "global" ? phase : "idle", error: null, account: null, workspaceId: null, accountConfigured: false };
 	const reply = (body) => ({ ok: true, status: 200, json: async () => body });
 	const fetchImpl = async (url, init) => {
 		const path = String(url).split("?")[0];
 		const method = init && init.method ? init.method : "GET";
-		if (path.endsWith("/config")) return reply(method === "POST" ? { ...config(), ok: true } : config());
+		if (path.endsWith("/config")) {
+			if (method === "POST" && init && typeof init.body === "string") {
+				const patch = JSON.parse(init.body);
+				if (patch.region === "cn" || patch.region === "global") region = patch.region;
+			}
+			return reply(config());
+		}
 		if (path.endsWith("/models-info")) {
 			infoCalls += 1;
 			if (infoCalls === 1) await initialInfoGate;
 			if (infoCalls === 2) await approvalInfoGate;
 			return reply(info());
 		}
-		if (path.endsWith("/usage")) return reply({ ok: true, source: "account", quota: null });
+		if (path.endsWith("/usage")) return reply({ ok: true, region, source: "account", quota: null });
 		if (path.endsWith("/login/status")) return reply(loginStatus());
 		if (path.endsWith("/login/start")) {
 			phase = "pending";
@@ -577,6 +585,23 @@ test("approving login survives a slow initial load and refreshes the card immedi
 	releaseApprovalInfo();
 	await flush();
 	assert.doesNotMatch(textOf(react.render(Card, { t })), /尚未登录/);
+
+	// Switching to the domestic region updates the gateway and swaps to that
+	// region's isolated account state without touching the global slot.
+	tree = react.render(Card, { t });
+	const cnButton = findAll(tree, "button").find((node) => textOf(node) === t("region.cn"));
+	assert.ok(cnButton, "domestic region option is available");
+	await cnButton.props.onClick();
+	await flush();
+	tree = react.render(Card, { t });
+	const cnText = textOf(tree);
+	assert.match(cnText, /当前地区：国内站/);
+	assert.match(cnText, /尚未登录/);
+	assert.doesNotMatch(cnText, /已登录 OpenDesign 账号/);
+	const baseInput = findAll(tree, "input").find((node) => node.props?.id === "odp-base");
+	assert.equal(baseInput.props.value, "https://api.opendesign.cn/v1");
+	assert.equal(findAll(tree, "button").find((node) => textOf(node) === t("region.cn")).props["aria-pressed"], true);
+	assert.equal(findAll(tree, "button").find((node) => textOf(node) === t("region.global")).props["aria-pressed"], false);
 });
 
 test("the card follows the shared Account → Connection → Usage → Models layout", () => {

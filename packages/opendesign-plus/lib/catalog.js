@@ -30,9 +30,12 @@ import {
 	normalizeLocale,
 	resolveEntry as kitResolveEntry
 } from "@yumusb/dsh-plugin-kit/catalog";
+import { normalizeRegion } from "./regions.js";
 
 /** The public pricing document (no auth, ~40 KB). */
 export const PLANS_URL = "https://open-design.ai/pricing/plans.json";
+/** The domestic public plan/model catalog (no auth). */
+export const CN_PLANS_URL = "https://api.opendesign.cn/api/v1/public/cn/go-plans";
 
 export { capabilityTags, catalogEntryFields, displayName, normalizeLocale };
 
@@ -224,12 +227,13 @@ export async function fetchLiveModels(baseURL, apiKey, { timeoutMs = 15000, retr
 /**
  * Fetch the public pricing catalog. Optional: a failure only costs the pretty
  * names and tier metadata, never the model list itself.
- * @param {{ timeoutMs?: number, fetchImpl?: typeof fetch }} [options]
+ * @param {{ timeoutMs?: number, fetchImpl?: typeof fetch, region?: unknown }} [options]
  * @returns {Promise<{ models: Map<string, Record<string, any>>, plans: Array<Record<string, any>>, error: string|null }>}
  */
-export async function fetchPlans({ timeoutMs = 15000, fetchImpl = fetch } = {}) {
+export async function fetchPlans({ timeoutMs = 15000, fetchImpl = fetch, region = "global" } = {}) {
+	const regionId = normalizeRegion(region);
 	try {
-		const res = await fetchImpl(PLANS_URL, {
+		const res = await fetchImpl(regionId === "cn" ? CN_PLANS_URL : PLANS_URL, {
 			headers: { accept: "application/json" },
 			signal: AbortSignal.timeout(timeoutMs)
 		});
@@ -237,7 +241,28 @@ export async function fetchPlans({ timeoutMs = 15000, fetchImpl = fetch } = {}) 
 		const payload = /** @type {any} */ (await res.json());
 		/** @type {Map<string, Record<string, any>>} */
 		const models = new Map();
-		if (Array.isArray(payload?.models)) {
+		if (regionId === "cn") {
+			for (const plan of Array.isArray(payload?.plans) ? payload.plans : []) {
+				if (plan === null || typeof plan !== "object" || typeof plan.tier !== "string" || plan.tier.length === 0) continue;
+				for (const row of Array.isArray(plan.models) ? plan.models : []) {
+					if (row === null || typeof row !== "object") continue;
+					const key = squashId(typeof row.slug === "string" && row.slug.length > 0 ? row.slug : row.publicModelId);
+					if (key.length === 0) continue;
+					let entry = models.get(key);
+					if (entry === undefined) {
+						entry = {
+							id: typeof row.slug === "string" && row.slug.length > 0 ? row.slug : key,
+							name: typeof row.name === "string" && row.name.length > 0 ? row.name : prettifyId(String(row.slug ?? key)),
+							kind: row.type === "llm" || typeof row.type !== "string" ? "text" : row.type,
+							apiOnly: false,
+							tierAvailability: {}
+						};
+						models.set(key, entry);
+					}
+					entry.tierAvailability[plan.tier] = { available: true };
+				}
+			}
+		} else if (Array.isArray(payload?.models)) {
 			for (const row of payload.models) {
 				if (row === null || typeof row !== "object") continue;
 				const key = squashId(row.id);

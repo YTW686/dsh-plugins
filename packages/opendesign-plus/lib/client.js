@@ -116,6 +116,11 @@ window.__ModuleLoader__.load({
 			"usage.saveFailed": "用量设置保存失败：{msg}",
 			"usage.accountSignInFirst": "尚未登录：请在上方「OpenDesign 账号登录」里完成登录。",
 			"login.title": "OpenDesign 账号登录",
+			"region.label": "服务地区",
+			"region.global": "国际站",
+			"region.cn": "国内站",
+			"region.hint": "当前地区：{region}。切换地区会取消进行中的登录，并加载该地区独立的账号、模型与用量；另一地区已保存的登录会保留。",
+			"region.switchFailed": "切换地区失败：{msg}",
 			"login.desc": "用浏览器完成 OpenDesign 设备授权。批准后插件自动保存控制密钥与推理密钥，用于模型调用与套餐额度查询。",
 			"login.start": "登录 OpenDesign 账号",
 			"login.restart": "重新登录",
@@ -258,6 +263,11 @@ window.__ModuleLoader__.load({
 			"usage.saveFailed": "Saving the usage setting failed: {msg}",
 			"usage.accountSignInFirst": "Not signed in yet — complete the OpenDesign account sign-in above.",
 			"login.title": "OpenDesign account sign-in",
+			"region.label": "Region",
+			"region.global": "International",
+			"region.cn": "China",
+			"region.hint": "Current region: {region}. Switching cancels any pending sign-in and loads that region's own account, models, and usage; saved sign-in for the other region is kept.",
+			"region.switchFailed": "Could not switch region: {msg}",
 			"login.desc": "Complete OpenDesign device authorization in your browser. Once approved, the plugin stores the control and runtime keys for model calls and quota checks.",
 			"login.start": "Sign in to OpenDesign",
 			"login.restart": "Sign in again",
@@ -612,6 +622,8 @@ window.__ModuleLoader__.load({
 			const checkSeqRef = react.useRef(0);
 			const loginStateRef = react.useRef(null);
 			const [, setUsageClock] = react.useState(0);
+			const [region, setRegion] = react.useState("global");
+			const [settingRegion, setSettingRegion] = react.useState(false);
 			loginStateRef.current = loginState;
 
 			react.useEffect(() => () => {
@@ -621,6 +633,7 @@ window.__ModuleLoader__.load({
 			const applyConfig = (value) => {
 				if (value === null || typeof value !== "object") return;
 				setConfig(value);
+				setRegion(value.region === "cn" ? "cn" : "global");
 				setBaseURL(value.baseURL ?? "");
 				setDefaultApi(value.defaultApi ?? "openai-completions");
 				const nextShowUsage = value.showUsage !== false;
@@ -769,6 +782,33 @@ window.__ModuleLoader__.load({
 					setUsageLine({ kind: "err", text: interpolate(t("usage.saveFailed"), { msg: String((error && error.message) || error) }) });
 				} finally {
 					setSettingUsage(false);
+				}
+			};
+
+			const applyRegion = async (value) => {
+				const nextRegion = value === "cn" ? "cn" : "global";
+				if (settingRegion || nextRegion === region || busy !== "" || config === null) return;
+				setSettingRegion(true);
+				setLoginLine(null);
+				setNote(null);
+				setError(null);
+				try {
+					const { res, json } = await requestJson(API.config, {
+						method: "POST",
+						headers: { "content-type": "application/json" },
+						body: JSON.stringify({ region: nextRegion })
+					});
+					if (res.status === 0 || !json || json.ok !== true) {
+						setNote({ kind: "err", text: interpolate(t("region.switchFailed"), { msg: errorTextOf(res, json) }) });
+						return;
+					}
+					applyConfig(json);
+					await loadAll({ resetPicks: true, forceInfo: true });
+					announceUsageRefresh();
+				} catch (error) {
+					setNote({ kind: "err", text: interpolate(t("region.switchFailed"), { msg: String((error && error.message) || error) }) });
+				} finally {
+					setSettingRegion(false);
 				}
 			};
 
@@ -1326,6 +1366,20 @@ window.__ModuleLoader__.load({
 						h("h3", { key: "text", className: "odp-section-title" }, t("login.title")),
 						h("span", { key: "status", className: "odp-badge" }, config === null ? t("loading") : keyConfigured ? t("key.configured") : t("key.missing"))
 					]),
+					h("div", { key: "region", className: "odp-row" }, [
+						h("span", { key: "lbl", className: "odp-label" }, t("region.label")),
+						h("div", { key: "seg", className: "odp-seg", role: "group", "aria-label": t("region.label") },
+							[["global", "region.global"], ["cn", "region.cn"]].map(([value, key]) =>
+								h("button", {
+									key: value,
+									type: "button",
+									className: "odp-seg-btn",
+									"aria-pressed": region === value,
+									disabled: settingRegion || busy !== "" || config === null,
+									onClick: () => applyRegion(value)
+								}, t(key))))
+					]),
+					h("div", { key: "region-hint", className: "odp-hint" }, interpolate(t("region.hint"), { region: t(region === "cn" ? "region.cn" : "region.global") })),
 					h("div", { key: "desc", className: "odp-hint" }, t("login.desc")),
 					loginState !== null && loginState.state === "pending"
 						? h("div", { key: "pending", className: "odp-pending" }, [
@@ -1396,7 +1450,7 @@ window.__ModuleLoader__.load({
 								className: "odp-field",
 								type: "text",
 								value: baseURL,
-								placeholder: "https://amr-link.open-design.ai/v1",
+								placeholder: region === "cn" ? "https://api.opendesign.cn/v1" : "https://amr-link.open-design.ai/v1",
 								onChange: (event) => setBaseURL(event.target.value)
 							})
 						]),
@@ -1727,11 +1781,14 @@ window.__ModuleLoader__.load({
 			const windows = quota !== null && quota.ok === true && Array.isArray(quota.windows) ? [...quota.windows] : [];
 			windows.sort((left, right) => (left.durationSeconds ?? 0) - (right.durationSeconds ?? 0));
 			const errorText = error === null ? null : interpolate(t("sw.failed"), { msg: error });
+			const regionLabel = data !== null && (data.region === "global" || data.region === "cn")
+				? " · " + t(data.region === "cn" ? "region.cn" : "region.global")
+				: "";
 
 			// Collapsed rail: one badge instead of a block of text.
 			if (!props || props.wide !== true) {
 				let badge = "OD";
-				let tip = t("sw.rail");
+				let tip = t("sw.rail") + regionLabel;
 				let cls = "odsw-rail";
 				if (windows.length > 0) {
 					const highestUsed = windows.reduce((max, window) => Math.max(max, usedPercentOf(window)), 0);
@@ -1795,7 +1852,7 @@ window.__ModuleLoader__.load({
 
 			return h("div", { className: "odsw-widget" }, [
 				h("div", { key: "head", className: "odsw-head" }, [
-					h("b", { key: "title", className: "odsw-title" }, t("sw.title")),
+					h("b", { key: "title", className: "odsw-title" }, t("sw.title") + regionLabel),
 					h("button", {
 						key: "refresh",
 						type: "button",

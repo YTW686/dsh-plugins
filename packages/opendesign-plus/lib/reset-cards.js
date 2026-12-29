@@ -23,7 +23,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
-import { CONTROL_API_ORIGIN } from "./auth.js";
+import { controlApiOrigin, normalizeRegion } from "./regions.js";
 import { dshHome } from "./usage.js";
 
 const USER_AGENT = "dsh-opendesign-plus/0.2.0";
@@ -78,15 +78,15 @@ export function normalizeCard(row, now = Date.now()) {
 /**
  * Read the account's available reset cards.
  * @param {string} controlKey
- * @param {{ fetchImpl?: typeof fetch, timeoutMs?: number, now?: number }} [options]
+ * @param {{ fetchImpl?: typeof fetch, timeoutMs?: number, now?: number, region?: unknown }} [options]
  * @returns {Promise<{ ok: boolean, cards: Array<{ id: string, state: string, label: string, issuedAt: number|null, expiresAt: number|null }>, count: number, firstExpiring: any, error: string|null }>}
  */
-export async function fetchResetCards(controlKey, { fetchImpl = fetch, timeoutMs = 20000, now = Date.now() } = {}) {
+export async function fetchResetCards(controlKey, { fetchImpl = fetch, timeoutMs = 20000, now = Date.now(), region = "global" } = {}) {
 	if (typeof controlKey !== "string" || controlKey.length === 0) {
 		return { ok: false, cards: [], count: 0, firstExpiring: null, error: "not signed in to an OpenDesign account" };
 	}
 	try {
-		const res = await fetchImpl(`${CONTROL_API_ORIGIN}${CARDS_PATH}?limit=100&tab=available`, {
+		const res = await fetchImpl(`${controlApiOrigin(normalizeRegion(region))}${CARDS_PATH}?limit=100&tab=available`, {
 			headers: { accept: "application/json", authorization: `Bearer ${controlKey}`, "user-agent": USER_AGENT },
 			signal: AbortSignal.timeout(timeoutMs)
 		});
@@ -111,12 +111,12 @@ export async function fetchResetCards(controlKey, { fetchImpl = fetch, timeoutMs
  * id. Returns the raw HTTP answer; the caller decides what it means.
  * @param {string} controlKey
  * @param {{ cardId: string, workspaceId: string, operationId: string }} input
- * @param {{ fetchImpl?: typeof fetch, timeoutMs?: number }} [options]
+ * @param {{ fetchImpl?: typeof fetch, timeoutMs?: number, region?: unknown }} [options]
  * @returns {Promise<{ reachable: boolean, status: number, ok: boolean, body: any, error: string|null }>}
  */
-export async function postResetCard(controlKey, { cardId, workspaceId, operationId }, { fetchImpl = fetch, timeoutMs = 20000 } = {}) {
+export async function postResetCard(controlKey, { cardId, workspaceId, operationId }, { fetchImpl = fetch, timeoutMs = 20000, region = "global" } = {}) {
 	try {
-		const res = await fetchImpl(`${CONTROL_API_ORIGIN}${CARDS_PATH}/${encodeURIComponent(cardId)}/use`, {
+		const res = await fetchImpl(`${controlApiOrigin(normalizeRegion(region))}${CARDS_PATH}/${encodeURIComponent(cardId)}/use`, {
 			method: "POST",
 			headers: { accept: "application/json", "content-type": "application/json", authorization: `Bearer ${controlKey}`, "user-agent": USER_AGENT },
 			body: JSON.stringify({ operationId, workspaceId }),
@@ -157,12 +157,12 @@ export function operationOutcome(body, pending) {
  * terminal failure.
  * @param {string} controlKey
  * @param {{ cardId: string, operationId: string, workspaceId: string }} pending
- * @param {{ fetchImpl?: typeof fetch, timeoutMs?: number }} [options]
+ * @param {{ fetchImpl?: typeof fetch, timeoutMs?: number, region?: unknown }} [options]
  * @returns {Promise<{ kind: "landed"|"no-record"|"failed"|"unknown", body?: any, state?: string, error?: string }>}
  */
-export async function readResetOperation(controlKey, pending, { fetchImpl = fetch, timeoutMs = 20000 } = {}) {
+export async function readResetOperation(controlKey, pending, { fetchImpl = fetch, timeoutMs = 20000, region = "global" } = {}) {
 	try {
-		const res = await fetchImpl(`${CONTROL_API_ORIGIN}/api/v1/reset-operations/${encodeURIComponent(pending.operationId)}`, {
+		const res = await fetchImpl(`${controlApiOrigin(normalizeRegion(region))}/api/v1/reset-operations/${encodeURIComponent(pending.operationId)}`, {
 			headers: { accept: "application/json", authorization: `Bearer ${controlKey}`, "user-agent": USER_AGENT },
 			signal: AbortSignal.timeout(timeoutMs)
 		});
@@ -181,7 +181,7 @@ export async function readResetOperation(controlKey, pending, { fetchImpl = fetc
 /**
  * Read the pending spend record; `null` when none matches.
  * @param {{ env?: NodeJS.ProcessEnv }} [options]
- * @returns {Promise<{ cardId: string, workspaceId: string, operationId: string, startedAt: number }|null>}
+ * @returns {Promise<{ cardId: string, workspaceId: string, operationId: string, startedAt: number, region: "global"|"cn" }|null>}
  */
 export async function readPendingReset({ env = process.env } = {}) {
 	try {
@@ -191,7 +191,14 @@ export async function readPendingReset({ env = process.env } = {}) {
 			&& typeof value.cardId === "string" && value.cardId.length > 0
 			&& typeof value.workspaceId === "string" && value.workspaceId.length > 0
 			&& typeof value.operationId === "string" && value.operationId.length > 0) {
-			return { cardId: value.cardId, workspaceId: value.workspaceId, operationId: value.operationId, startedAt: typeof value.startedAt === "number" ? value.startedAt : 0 };
+			return {
+				cardId: value.cardId,
+				workspaceId: value.workspaceId,
+				operationId: value.operationId,
+				startedAt: typeof value.startedAt === "number" ? value.startedAt : 0,
+				// Legacy pending records predate region support and belong to global.
+				region: value.region === "cn" ? "cn" : "global"
+			};
 		}
 	} catch {
 		// no record (or a torn one): treat as no pending spend
@@ -205,13 +212,13 @@ export function pendingResetPath(env = process.env) {
 }
 
 /**
- * @param {{ cardId: string, workspaceId: string, operationId: string, startedAt?: number }} pending
+ * @param {{ cardId: string, workspaceId: string, operationId: string, startedAt?: number, region?: "global"|"cn" }} pending
  * @param {{ env?: NodeJS.ProcessEnv }} [options]
  */
 export async function savePendingReset(pending, { env = process.env } = {}) {
 	const path = pendingResetPath(env);
 	await mkdir(dirname(path), { recursive: true });
-	await writeFile(path, JSON.stringify({ ...pending, startedAt: pending.startedAt ?? Date.now() }), { encoding: "utf8", mode: 0o600 });
+	await writeFile(path, JSON.stringify({ ...pending, region: normalizeRegion(pending.region), startedAt: pending.startedAt ?? Date.now() }), { encoding: "utf8", mode: 0o600 });
 }
 
 /** @param {{ env?: NodeJS.ProcessEnv }} [options] */

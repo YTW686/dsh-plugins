@@ -2,7 +2,7 @@
 
 [English](https://github.com/yumusb/dsh-plugins/blob/main/packages/opendesign-plus/README.md) | 中文 · [![npm](https://img.shields.io/npm/v/dsh-opendesign-plus)](https://www.npmjs.com/package/dsh-opendesign-plus)
 
-面向 **DeepSeek Harness (DSH)** 的独立 **OpenDesign**（Go 订阅）LLM 插件：支持账号浏览器一键授权登录、实时读取网关模型目录、按模型选择调用协议，并在侧边栏查看订阅额度与一键使用重置卡。
+面向 **DeepSeek Harness (DSH)** 的独立 **OpenDesign**（Go 订阅）LLM 插件：支持国际站与国内站账号浏览器一键授权登录、实时读取网关模型目录、按模型选择调用协议，并在侧边栏查看订阅额度与一键使用重置卡。
 
 > 非官方社区插件，与 OpenDesign 官方无关联或背书关系。
 
@@ -14,6 +14,7 @@
 
 - **独立路由 `opendesign-plus`**：注册为 **OpenDesign Plus**，不修改内置 `llm-pi-ai`。
 - **浏览器授权登录 + 一键退出**：通过设备授权完成登录，宿主自动保管控制密钥与推理密钥；支持随时退出登录并清理凭据缓存。
+- **国际站 / 国内站地区选择**：在卡片中先选择 **国际站**（`open-design.ai`）或 **国内站**（`go.opendesign.cn`）再登录。每个地区分别保存凭据槽位、账号信息、网关地址、模型选择、模型目录与额度/重置卡状态；同一时间只有一个活跃地区，切换地区会取消进行中的登录，但保留另一地区已保存的登录。
 - **实时模型目录与多协议支持**：自动拉取网关模型列表与上下文/输出/模态/套餐信息；同一基址支持 Chat Completions（默认）、Responses 与 Anthropic Messages。
 - **侧边栏用量与重置卡**：在左下角侧边栏（含折叠徽标）和插件卡片实时展示 5 小时 / 7 天额度窗口，统一按**已用百分比**展示进度条（与 Command Code、OpenCode GO 口径一致），同时保留剩余积分明细；支持二次确认一键使用重置卡清空当前限额，并与卡片开关即时联动。
 - **模型可用性检查**：一键探测所有已启用模型；对网关仍列出但提供方已下线的模型，可直接移除并保存。
@@ -37,7 +38,7 @@ npm install dsh-opendesign-plus
 
 ## 快速使用
 
-1. 打开 **设置 → 插件 → OpenDesign Plus**，点击 **登录 OpenDesign 账号**，核对/复制设备代码并在浏览器授权页批准。
+1. 打开 **设置 → 插件 → OpenDesign Plus**，先选择 **国际站** 或 **国内站**，再点击 **登录 OpenDesign 账号**，核对/复制设备代码并在浏览器授权页批准。
 2. 登录后插件会自动读取可用模型（随时可点击无损 **刷新列表** 重新拉取候选清单）。
 3. 通过搜索、已启用/未启用及多模态筛选勾选需要启用的模型，点击 **启用所选**。
 4. 在模型选择器中选择 **OpenDesign Plus** 下的模型即可开始对话；可在左下角侧边栏查看额度和重置卡，或在对话中使用 `/opendesign-plus-usage`。
@@ -49,9 +50,11 @@ npm install dsh-opendesign-plus
 | 字段 | 默认值 | 说明 |
 | --- | --- | --- |
 | `providerRoute` | `opendesign-plus` | 模型选择器中的路由键 |
-| `baseURL` | `https://amr-link.open-design.ai/v1` | OpenDesign 网关基址 |
+| `region` | `global` | 当前地区：`global`（国际站）或 `cn`（国内站）；凭据、模型与账号信息按地区隔离 |
+| `baseURL` | `https://amr-link.open-design.ai/v1` | 当前网关基址；国内站默认为 `https://api.opendesign.cn/v1` |
+| `globalBaseURL` / `cnBaseURL` | 各地区默认值 | 分别保存两地区的网关地址，切回时恢复 |
 | `defaultApi` | `openai-completions` | 默认接口协议（`openai-completions`、`openai-responses`、`anthropic-messages`） |
-| `modelSource` | `catalog` | `catalog` 提供全部候选对话模型；`selected` 仅保留已勾选模型 |
+| `modelSource` / `cnModelSource` | `catalog` | `catalog` 提供候选对话模型；`selected` 仅保留已勾选模型（两地区分别保存） |
 | `showUsage` | `true` | 控制侧边栏用量显示、卡片用量详情及后台轮询（关闭即停止后台请求） |
 
 ## DSH 兼容性
