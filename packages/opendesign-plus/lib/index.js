@@ -60,7 +60,20 @@ import {
 	wireBase
 } from "@yumusb/dsh-plugin-kit/host-helpers";
 import { Config } from "./config-schema.js";
-import { REGION_IDS, controlKeyRef, defaultBaseURL, normalizeRegion, runtimeKeyRef } from "./regions.js";
+import {
+	accountDisplayName,
+	accountFields,
+	accountStateKey,
+	effectiveAccounts,
+	findAccount,
+	LEGACY_CONTROL_REF,
+	LEGACY_CN_RUNTIME_REF,
+	mergeSignedInAccount,
+	primaryAccount,
+	publicAccount
+} from "./accounts.js";
+import { createAccountPool, quotaExhausted } from "./pool.js";
+import { REGION_IDS, controlKeyRef, defaultBaseURL, normalizeRegion } from "./regions.js";
 import {
 	catalogEntryFields,
 	fetchLiveModels,
@@ -141,9 +154,10 @@ function probeCredential({ baseURL, apiKey, api, model, timeoutMs }) {
  */
 export function apply(ctx, rawConfig = {}) {
 	const { resolved, attach, updateOwnConfig } = createSettingsBinding(ctx, { ns: NS, Config, rawConfig });
+	const pools = { global: createAccountPool(), cn: createAccountPool() };
 	const regionOf = (config) => normalizeRegion(config.region);
-	const controlRefOf = (config) => controlKeyRef(regionOf(config));
-	const runtimeRefOf = (config) => runtimeKeyRef(regionOf(config), config.apiKeyEnv);
+	const poolOf = (config) => pools[regionOf(config)];
+	const accountsOf = (config) => effectiveAccounts(config, regionOf(config));
 	const modelsOf = (config) => {
 		const value = regionOf(config) === "cn" ? config.cnModels : config.models;
 		return Array.isArray(value) ? value : [];
@@ -152,19 +166,28 @@ export function apply(ctx, rawConfig = {}) {
 		const value = regionOf(config) === "cn" ? config.cnModelSource : config.modelSource;
 		return typeof value === "string" ? value : "catalog";
 	};
-	const accountEmailOf = (config) => regionOf(config) === "cn" ? config.cnAccountEmail : config.accountEmail;
-	const workspaceIdOf = (config) => regionOf(config) === "cn" ? config.cnWorkspaceId : config.workspaceId;
-	const accountPatch = (region, email, workspaceId) => region === "cn"
-		? { cnAccountEmail: email, cnWorkspaceId: workspaceId }
-		: { accountEmail: email, workspaceId };
-	const effectiveConfigOf = (config) => ({
-		...config,
-		models: modelsOf(config),
-		modelSource: modelSourceOf(config),
-		apiKeyEnv: runtimeRefOf(config),
-		accountEmail: accountEmailOf(config),
-		workspaceId: workspaceIdOf(config)
-	});
+	const routingModeOf = (config) => regionOf(config) === "cn"
+		? (config.cnRoutingMode === "manual" ? "manual" : "auto")
+		: (config.routingMode === "manual" ? "manual" : "auto");
+	const activeAccountIdOf = (config) => regionOf(config) === "cn" ? (config.cnActiveAccountId ?? "") : (config.activeAccountId ?? "");
+	const accountEmailOf = (config) => regionOf(config) === "cn" ? (config.cnAccountEmail ?? "") : (config.accountEmail ?? "");
+	const workspaceIdOf = (config) => regionOf(config) === "cn" ? (config.cnWorkspaceId ?? "") : (config.workspaceId ?? "");
+	const runtimeRefOf = (config) => regionOf(config) === "cn" ? LEGACY_CN_RUNTIME_REF : (config.apiKeyEnv || "OPENDESIGN_RUNTIME_KEY");
+	const effectiveConfigOf = (config) => {
+		const accounts = accountsOf(config);
+		const primary = accounts[0] ?? null;
+		return {
+			...config,
+			models: modelsOf(config),
+			modelSource: modelSourceOf(config),
+			apiKeyEnv: primary?.apiKeyEnv ?? runtimeRefOf(config),
+			accountEmail: primary?.email ?? accountEmailOf(config),
+			workspaceId: primary?.workspaceId ?? workspaceIdOf(config),
+			accounts,
+			routingMode: routingModeOf(config),
+			activeAccountId: activeAccountIdOf(config)
+		};
+	};
 
 	// ── live metadata (authenticated gateway list + public pricing catalog) ──
 	/** @type {Map<string, Record<string, any>>} */
@@ -189,58 +212,106 @@ export function apply(ctx, rawConfig = {}) {
 	let catalogRegion = "global";
 	/** @type {Promise<void>|null} */
 	let catalogInflight = null;
-	/** @type {string|null} */
 	let catalogInflightKey = null;
 	let catalogEpoch = 0;
+	let catalogSignature = null;
+	/**
+	 * Per-account gateway catalogs. A plan may expose a different subset of
+	 * models; the picker serves the union while dispatch filters by eligibility.
+	 * @type {Map<string, { liveIds: string[], mediaIds: string[], catalog: Map<string, Record<string, any>>, at: number, baseURL: string, error: string|null }>}
+	 */
+	const accountCatalogs = new Map();
+
+	const applyCatalogUnion = (config, region, accounts) => {
+		const unionCatalog = new Map();
+		const unionLive = [];
+		const unionMedia = [];
+		const errors = [];
+		let newest = 0;
+		for (const account of accounts) {
+			const entry = accountCatalogs.get(accountStateKey(region, account.id));
+			if (entry === undefined) continue;
+			if (entry.error !== null) errors.push(`${accountDisplayName(account)}: ${entry.error}`);
+			if (entry.at > newest) newest = entry.at;
+			for (const id of entry.liveIds) if (!unionLive.includes(id)) unionLive.push(id);
+			for (const id of entry.mediaIds) if (!unionMedia.includes(id)) unionMedia.push(id);
+			for (const [id, row] of entry.catalog) if (!unionCatalog.has(id)) unionCatalog.set(id, row);
+		}
+		catalog = unionCatalog;
+		liveIds = unionLive;
+		mediaIds = unionMedia;
+		catalogBase = config.baseURL;
+		catalogRegion = region;
+		liveAt = newest;
+		liveError = errors.length > 0 && unionLive.length === 0 && unionMedia.length === 0 ? errors.join("; ") : null;
+		return errors;
+	};
 
 	const refreshCatalog = ({ force = false } = {}) => {
 		const config = resolved();
 		const region = regionOf(config);
 		const key = `${region}|${config.baseURL}`;
 		if (catalogInflight !== null && catalogInflightKey === key) return catalogInflight;
-		const fresh = liveIds.length > 0 && catalogBase === config.baseURL && catalogRegion === region && Date.now() - liveAt < CATALOG_TTL_MS;
-		if (!force && fresh) return Promise.resolve();
+		const accounts = accountsOf(config).filter((account) => account.enabled !== false);
+		const stale = accounts.filter((account) => {
+			const entry = accountCatalogs.get(accountStateKey(region, account.id));
+			return force || entry === undefined || entry.baseURL !== config.baseURL || Date.now() - entry.at >= CATALOG_TTL_MS;
+		});
+		if (stale.length === 0 && catalogBase === config.baseURL && catalogRegion === region) {
+			applyCatalogUnion(config, region, accounts);
+			return Promise.resolve();
+		}
 		const epoch = ++catalogEpoch;
 		const task = (async () => {
 			try {
-				const key = await resolveCredential(ctx, runtimeRefOf(config));
-				if (epoch !== catalogEpoch) return;
-				if (key === undefined) {
-					liveError = `no credential ${runtimeRefOf(config)} is stored yet — sign in with an OpenDesign account on this card`;
-					liveIds = [];
-					mediaIds = [];
-					catalogBase = config.baseURL;
-					catalogRegion = region;
-					return;
-				}
 				const wantPlans = plansRegion !== region || plans.size === 0 || Date.now() - plansAt > 86400000;
-				const [rowsResult, planResult] = await Promise.all([
-					fetchLiveModels(config.baseURL, key, { timeoutMs: config.timeoutMs, retries: config.retries })
-						.then((rows) => ({ rows, error: null }))
-						.catch((error) => ({ rows: null, error: error instanceof Error ? error.message : String(error) })),
+				const [planResult, ...results] = await Promise.all([
 					wantPlans
 						? fetchPlans({ region, timeoutMs: Math.max(config.timeoutMs, 20000) })
-						: Promise.resolve({ models: plans, plans: [], error: plansError })
+						: Promise.resolve({ models: plans, plans: [], error: plansError }),
+					...stale.map(async (account) => {
+						const key = await resolveCredential(ctx, account.apiKeyEnv);
+						if (key === undefined) {
+							return { account, rows: null, error: `no credential ${account.apiKeyEnv} is stored yet — sign in with an OpenDesign account on this card` };
+						}
+						try {
+							const rows = await fetchLiveModels(config.baseURL, key, { timeoutMs: config.timeoutMs, retries: config.retries });
+							return { account, rows, error: null };
+						} catch (error) {
+							return { account, rows: null, error: error instanceof Error ? error.message : String(error) };
+						}
+					})
 				]);
 				if (epoch !== catalogEpoch) return;
-				if (rowsResult.rows === null) {
-					liveError = rowsResult.error ?? "gateway /models failed";
-					return;
-				}
 				if (wantPlans) {
 					plans = planResult.models;
 					plansError = planResult.error;
 					plansAt = Date.now();
 					plansRegion = region;
 				}
-				const merged = mergeCatalog(rowsResult.rows, plans);
-				catalog = merged.catalog;
-				liveIds = merged.liveIds;
-				mediaIds = merged.mediaIds;
-				catalogBase = config.baseURL;
-				catalogRegion = region;
-				liveAt = Date.now();
-				liveError = null;
+				for (const result of results) {
+					const { account, rows, error } = /** @type {any} */ (result);
+					const cacheKey = accountStateKey(region, account.id);
+					const previous = accountCatalogs.get(cacheKey);
+					if (rows === null) {
+						if (previous !== undefined) {
+							previous.error = error ?? "gateway /models failed";
+						} else {
+							accountCatalogs.set(cacheKey, { liveIds: [], mediaIds: [], catalog: new Map(), at: 0, baseURL: config.baseURL, error: error ?? "gateway /models failed" });
+						}
+						continue;
+					}
+					const merged = mergeCatalog(rows, plans);
+					accountCatalogs.set(cacheKey, { liveIds: merged.liveIds, mediaIds: merged.mediaIds, catalog: merged.catalog, at: Date.now(), baseURL: config.baseURL, error: null });
+				}
+				const prefix = `${region}:`;
+				for (const cacheKey of [...accountCatalogs.keys()]) {
+					if (!cacheKey.startsWith(prefix)) continue;
+					const accountId = cacheKey.slice(prefix.length);
+					if (!accounts.some((account) => account.id === accountId)) accountCatalogs.delete(cacheKey);
+				}
+				const errors = applyCatalogUnion(config, region, accounts);
+				if (errors.length > 0) ctx.logger.warn(`dsh-opendesign-plus: some account catalogs failed (${errors.join("; ")})`);
 			} catch (error) {
 				// A credential service that throws, or any unexpected failure of the
 				// metadata path, must leave the route serving the stored entries
@@ -273,7 +344,16 @@ export function apply(ctx, rawConfig = {}) {
 		// lets the adapter await the catalog when a stored entry lacks a protocol
 		loadMetadata: () => refreshCatalog(),
 		// read per call, so a language change reaches the picker without a restart
-		locale: () => uiLocale(ctx)
+		locale: () => uiLocale(ctx),
+		pool: () => poolOf(resolved()),
+		loadPoolQuotas: (accounts) => readQuotasForRouting(accounts),
+		supportsModel: (accountId, modelId) => {
+			const config = resolved();
+			const entry = accountCatalogs.get(accountStateKey(regionOf(config), accountId));
+			if (entry === undefined || entry.error !== null || entry.at === 0) return true;
+			return entry.liveIds.includes(modelId);
+		},
+		logger: ctx.logger
 	});
 
 	const reportConflicts = createConflictReporter(ctx, {
@@ -286,15 +366,93 @@ export function apply(ctx, rawConfig = {}) {
 		resolved,
 		adapter,
 		onAfterChange() {
-			reportConflicts();
-			const config = resolved();
-			if (config.baseURL !== catalogBase || regionOf(config) !== catalogRegion) {
-				void refreshCatalog({ force: true });
-			}
+		reportConflicts();
+		const next = resolved();
+		const region = regionOf(next);
+		const signature = JSON.stringify({
+			region,
+			baseURL: next.baseURL,
+			accounts: accountsOf(next).filter((account) => account.enabled !== false).map((account) => [account.id, account.apiKeyEnv])
+		});
+		if (signature !== catalogSignature || next.baseURL !== catalogBase || region !== catalogRegion) {
+			catalogSignature = signature;
+			void refreshCatalog({ force: true });
+		}
 		}
 	});
 	attach(onConfigChange);
 	reportConflicts();
+
+	// ── account registry helpers ───────────────────────────────────────────
+	/**
+	 * Persist one region's authoritative account list and keep its legacy
+	 * top-level email/workspace projection pointing at the first account.
+	 * @param {unknown} region
+	 * @param {Array<Record<string, any>>} accounts
+	 * @param {Record<string, unknown>} [extra]
+	 */
+	const persistAccounts = (region, accounts, extra = {}) => {
+		const fields = accountFields(region);
+		const primary = accounts[0] ?? null;
+		return updateOwnConfig({
+			[fields.list]: accounts,
+			[fields.initialized]: true,
+			[fields.email]: primary?.email ?? "",
+			[fields.workspaceId]: primary?.workspaceId ?? "",
+			...extra
+		});
+	};
+
+	/** @param {Record<string, any>} account */
+	const accountStatus = async (account) => ({
+		runtimeConfigured: (await resolveCredential(ctx, account.apiKeyEnv)) !== undefined,
+		controlConfigured: (await resolveCredential(ctx, account.controlKeyEnv)) !== undefined
+	});
+
+	/** Safe accounts payload for the card: current region, refs and flags only. */
+	const describeAccounts = async (config = resolved()) => {
+		const accounts = accountsOf(config);
+		return Promise.all(accounts.map(async (account) => publicAccount(account, await accountStatus(account))));
+	};
+
+	/** @param {string} refName */
+	const clearCredentialRef = async (refName) => {
+		const credentials = ctx.get("credentials");
+		if (credentials === undefined || typeof refName !== "string" || refName.length === 0) return;
+		const ref = credentialRef(refName);
+		if (typeof credentials.unset === "function") await credentials.unset(ref);
+		else if (typeof credentials.remove === "function") await credentials.remove(ref);
+		else if (typeof credentials.set === "function") await credentials.set(ref, "");
+	};
+
+	/**
+	 * Store both keys for one account, restoring the previous pair if the
+	 * second write fails so a profile never keeps half of a new sign-in.
+	 * @param {Record<string, any>} account
+	 * @param {{ runtimeKey: string, controlKey: string }} keys
+	 */
+	const storeAccountKeys = async (account, { runtimeKey, controlKey }) => {
+		const credentials = ctx.get("credentials");
+		if (credentials === undefined) throw new Error("the credentials service is not mounted, so the sign-in cannot be stored");
+		const oldRuntime = await resolveCredential(ctx, account.apiKeyEnv);
+		const oldControl = await resolveCredential(ctx, account.controlKeyEnv);
+		const restore = async (refName, previous) => {
+			if (previous !== undefined) await credentials.set(credentialRef(refName), previous);
+			else await clearCredentialRef(refName);
+		};
+		await credentials.set(credentialRef(account.controlKeyEnv), controlKey);
+		try {
+			await credentials.set(credentialRef(account.apiKeyEnv), runtimeKey);
+		} catch (error) {
+			try {
+				await restore(account.controlKeyEnv, oldControl);
+				await restore(account.apiKeyEnv, oldRuntime);
+			} catch {
+				// The original write error is the useful diagnosis.
+			}
+			throw error;
+		}
+	};
 
 	// ── web routes ─────────────────────────────────────────────────────────
 
@@ -342,21 +500,31 @@ export function apply(ctx, rawConfig = {}) {
 			jsonResponse(res);
 			try {
 				const config = resolved();
+				const region = regionOf(config);
 				const models = modelsOf(config);
 				const url = new URL(String(req.url ?? "/"), "http://127.0.0.1");
 				await refreshCatalog({ force: url.searchParams.get("force") === "1" });
 				const locale = uiLocale(ctx);
 				const served = servedEntries(models, modelSourceOf(config), liveIds);
 				const configuredById = new Map(models.map((entry) => [entry.id, /** @type {Record<string, unknown>} */ (entry)]));
+				const accounts = (await describeAccounts(config)).map((account) => {
+					const entry = accountCatalogs.get(accountStateKey(region, account.id));
+					return {
+						...account,
+						catalogError: entry?.error ?? null,
+						modelCount: Array.isArray(entry?.liveIds) ? entry.liveIds.length : 0
+					};
+				});
 				res.end(JSON.stringify({
 					ok: true,
 					providerRoute: config.providerRoute,
-					region: regionOf(config),
+					region,
 					baseURL: config.baseURL,
 					defaultApi: config.defaultApi,
 					modelSource: modelSourceOf(config),
-					apiKeyEnv: runtimeRefOf(config),
-					keyConfigured: (await resolveCredential(ctx, runtimeRefOf(config))) !== undefined,
+					apiKeyEnv: accounts[0]?.apiKeyEnv ?? runtimeRefOf(config),
+					keyConfigured: accounts.some((account) => account.runtimeConfigured),
+					accounts,
 					served: served.map((entry) => modelRow(entry.id, entry, locale)),
 					candidates: liveIds.map((id) => modelRow(id, configuredById.get(id), locale)),
 					media: mediaIds.map((id) => {
@@ -422,18 +590,23 @@ export function apply(ctx, rawConfig = {}) {
 				const body = await readJsonBody(req).catch(() => ({}));
 				const draftBase = typeof body.baseURL === "string" ? body.baseURL.trim() : "";
 				const baseURL = draftBase.length > 0 ? draftBase : config.baseURL;
+				const region = regionOf(config);
+				const requested = typeof body.accountId === "string" && body.accountId.length > 0 ? findAccount(config, body.accountId, region) : null;
+				if (typeof body.accountId === "string" && body.accountId.length > 0 && requested === null) throw new Error("account not found");
+				const account = requested ?? effectiveAccounts(config, region).find((candidate) => candidate.enabled !== false) ?? primaryAccount(config, region);
+				if (account === null) throw new Error("no OpenDesign account is configured — add an account first");
 				// the runtime key stored by the account sign-in; there is no manual key input
-				const key = await requireCredential(ctx, runtimeRefOf(config));
+				const key = await requireCredential(ctx, account.apiKeyEnv);
 				const started = Date.now();
 				const rows = await fetchLiveModels(baseURL, key, { timeoutMs: Math.max(config.timeoutMs, 15000), retries: 0 });
-				const region = regionOf(config);
-				const activePlans = plansRegion === region ? plans : (await fetchPlans({ region, timeoutMs: Math.max(config.timeoutMs, 20000) })).models;
+				const activePlans = plansRegion === region ? plans : new Map();
 				const merged = mergeCatalog(rows, activePlans);
 				res.end(JSON.stringify({
 					ok: true,
-					baseURL,
 					region,
-					apiKeyEnv: runtimeRefOf(config),
+					baseURL,
+					accountId: account.id,
+					apiKeyEnv: account.apiKeyEnv,
 					models: merged.liveIds.length,
 					media: merged.mediaIds.length,
 					ms: Date.now() - started,
@@ -456,22 +629,20 @@ export function apply(ctx, rawConfig = {}) {
 			try {
 				assertMutationRequest(req);
 				const config = resolved();
-				const models = modelsOf(config);
 				const body = await readJsonBody(req);
+				const region = regionOf(config);
 				const ids = Array.isArray(body.ids) ? body.ids.filter((id) => typeof id === "string" && id.length > 0) : null;
 				if (ids === null) throw new Error("ids must be an array of model ids");
-				const existingIds = new Set(models.map((entry) => entry.id));
+				const existing = modelsOf(config);
+				const existingIds = new Set(existing.map((entry) => entry.id));
 				// Existing configured entries may be offline or delisted; they must
 				// still be committable alongside live selections. Brand-new ids must
 				// come from the gateway list.
 				const unknown = ids.filter((id) => !liveIds.includes(id) && !existingIds.has(id));
 				if (unknown.length > 0) throw new Error(`the gateway does not list: ${unknown.join(", ")} — press "refresh" first`);
-				const entries = buildModelEntries(ids, models);
-				const region = regionOf(config);
-				await updateOwnConfig(region === "cn"
-					? { cnModels: entries, cnModelSource: "selected" }
-					: { models: entries, modelSource: "selected" });
-				res.end(JSON.stringify({ ok: true, provider: config.providerRoute, region, total: entries.length, models: ids }));
+				const models = buildModelEntries(ids, existing);
+				await updateOwnConfig(region === "cn" ? { cnModels: models, cnModelSource: "selected" } : { models, modelSource: "selected" });
+				res.end(JSON.stringify({ ok: true, provider: config.providerRoute, region, total: models.length, models: ids }));
 			} catch (error) {
 				res.statusCode = 400;
 				res.end(JSON.stringify({ ok: false, error: error instanceof Error ? error.message : String(error) }));
@@ -488,15 +659,13 @@ export function apply(ctx, rawConfig = {}) {
 			try {
 				assertMutationRequest(req);
 				const config = resolved();
+				const region = regionOf(config);
+				const existing = modelsOf(config);
 				await refreshCatalog({ force: true });
 				if (liveError !== null) throw new Error(liveError);
-				const existing = modelsOf(config);
 				const previous = new Set(existing.map((model) => model.id));
 				const models = buildModelEntries(liveIds, existing);
-				const region = regionOf(config);
-				await updateOwnConfig(region === "cn"
-					? { cnModels: models, cnModelSource: "selected" }
-					: { models, modelSource: "selected" });
+				await updateOwnConfig(region === "cn" ? { cnModels: models, cnModelSource: "selected" } : { models, modelSource: "selected" });
 				res.end(JSON.stringify({
 					ok: true,
 					region,
@@ -527,7 +696,18 @@ export function apply(ctx, rawConfig = {}) {
 			try {
 				assertMutationRequest(req);
 				const config = resolved();
-				const key = await requireCredential(ctx, runtimeRefOf(config));
+				const region = regionOf(config);
+				const accounts = accountsOf(config).filter((account) => account.enabled !== false);
+				if (accounts.length === 0) throw new Error("no enabled OpenDesign account — add or enable an account first");
+				const keyForModel = async (modelId) => {
+					const preferred = accounts.filter((account) => accountCatalogs.get(accountStateKey(region, account.id))?.liveIds.includes(modelId));
+					const ordered = [...preferred, ...accounts.filter((account) => !preferred.includes(account))];
+					for (const account of ordered) {
+						const key = await resolveCredential(ctx, account.apiKeyEnv);
+						if (key !== undefined) return { account, key };
+					}
+					throw new Error(`no runtime credential is stored for ${ordered.map((account) => account.apiKeyEnv).join(", ")}`);
+				};
 				const served = servedEntries(modelsOf(config), modelSourceOf(config), liveIds);
 				const started = Date.now();
 				const checks = await mapLimit(served, 4, async (entry) => {
@@ -543,13 +723,17 @@ export function apply(ctx, rawConfig = {}) {
 								availability: "unknown"
 							};
 						}
-						return await probeCredential({
+						const { account, key } = await keyForModel(entry.id);
+						return {
+							...await probeCredential({
 							baseURL: config.baseURL,
 							apiKey: key,
 							api,
 							model: entry.id,
 							timeoutMs: config.timeoutMs
-						});
+							}),
+							accountId: account.id
+						};
 					} catch (error) {
 						return {
 							ok: false,
@@ -563,6 +747,7 @@ export function apply(ctx, rawConfig = {}) {
 				});
 				res.end(JSON.stringify({
 					ok: true,
+					region,
 					ms: Date.now() - started,
 					checked: checks.length,
 					unavailable: checks.filter((check) => check.availability === "unavailable").map((check) => check.model),
@@ -585,35 +770,43 @@ export function apply(ctx, rawConfig = {}) {
 			jsonResponse(res);
 			try {
 				const config = resolved();
-				const region = regionOf(config);
-				if (req.method !== "POST") {
-					res.end(JSON.stringify({
+				const payload = async (cfg) => {
+					const region = regionOf(cfg);
+					const accounts = await describeAccounts(cfg);
+					const primary = accounts[0] ?? null;
+					return {
 						ok: true,
-						providerRoute: config.providerRoute,
+						providerRoute: cfg.providerRoute,
 						region,
-						baseURL: config.baseURL,
-						apiKeyEnv: runtimeRefOf(config),
-						keyConfigured: (await resolveCredential(ctx, runtimeRefOf(config))) !== undefined,
-						defaultApi: config.defaultApi,
-						showUsage: config.showUsage,
-						accountConfigured: (await resolveCredential(ctx, controlRefOf(config))) !== undefined,
-						accountEmail: accountEmailOf(config),
-						workspaceId: workspaceIdOf(config),
-						modelSource: modelSourceOf(config),
-						retries: config.retries,
-						timeoutMs: config.timeoutMs,
-						streamTimeoutMs: config.streamTimeoutMs,
-						defaultContextWindow: config.defaultContextWindow,
-						defaultMaxTokens: config.defaultMaxTokens,
-						models: modelsOf(config)
-					}));
+						baseURL: cfg.baseURL,
+						apiKeyEnv: primary?.apiKeyEnv ?? runtimeRefOf(cfg),
+						keyConfigured: primary?.runtimeConfigured === true,
+						defaultApi: cfg.defaultApi,
+						showUsage: cfg.showUsage,
+						accountConfigured: primary?.controlConfigured === true,
+						accountEmail: primary?.email ?? "",
+						workspaceId: primary?.workspaceId ?? "",
+						routingMode: routingModeOf(cfg),
+						activeAccountId: activeAccountIdOf(cfg),
+						accounts,
+						modelSource: modelSourceOf(cfg),
+						retries: cfg.retries,
+						timeoutMs: cfg.timeoutMs,
+						streamTimeoutMs: cfg.streamTimeoutMs,
+						defaultContextWindow: cfg.defaultContextWindow,
+						defaultMaxTokens: cfg.defaultMaxTokens,
+						models: modelsOf(cfg)
+					};
+				};
+				if (req.method !== "POST") {
+					res.end(JSON.stringify(await payload(config)));
 					return;
 				}
 				assertMutationRequest(req);
 				const body = await readJsonBody(req);
 				/** @type {Record<string, unknown>} */
 				const patch = {};
-				const oldRegion = region;
+				const oldRegion = regionOf(config);
 				let targetRegion = oldRegion;
 				let regionChanged = false;
 				if (typeof body.region === "string") {
@@ -627,6 +820,8 @@ export function apply(ctx, rawConfig = {}) {
 						patch.baseURL = typeof saved === "string" && saved.length > 0 ? saved : defaultBaseURL(targetRegion);
 					}
 				}
+				const fields = accountFields(targetRegion);
+				const accounts = effectiveAccounts(config, targetRegion).map((account) => ({ ...account }));
 				if (typeof body.baseURL === "string") {
 					const next = body.baseURL.trim();
 					if (!/^https?:\/\/[^/]/.test(next)) throw new Error("baseURL must start with http:// or https://");
@@ -635,13 +830,51 @@ export function apply(ctx, rawConfig = {}) {
 				}
 				if (typeof body.defaultApi === "string") patch.defaultApi = body.defaultApi;
 				if (typeof body.showUsage === "boolean") patch.showUsage = body.showUsage;
+				if (body.routingMode !== undefined) {
+					if (!["auto", "manual"].includes(body.routingMode)) throw new Error(`${fields.routingMode} must be auto or manual`);
+					patch[fields.routingMode] = body.routingMode;
+				}
+				if (body.activeAccountId !== undefined) {
+					if (typeof body.activeAccountId !== "string") throw new Error("activeAccountId must be a string");
+					const id = body.activeAccountId.trim();
+					if (id.length > 0) {
+						const chosen = accounts.find((account) => account.id === id);
+						if (chosen === undefined) throw new Error("account not found");
+						if (chosen.enabled === false) throw new Error("the selected account is disabled");
+					}
+					patch[fields.activeAccountId] = id;
+				}
+				let workspaceChangedFor = null;
 				if (typeof body.workspaceId === "string") {
-					patch[targetRegion === "cn" ? "cnWorkspaceId" : "workspaceId"] = body.workspaceId.trim();
+					const workspaceId = body.workspaceId.trim();
+					if (accounts.length > 0) {
+						accounts[0] = { ...accounts[0], workspaceId };
+						patch[fields.list] = accounts;
+						patch[fields.initialized] = true;
+						patch[fields.email] = accounts[0].email ?? "";
+						patch[fields.workspaceId] = workspaceId;
+						workspaceChangedFor = accounts[0].id;
+					} else {
+						patch[fields.workspaceId] = workspaceId;
+					}
+				}
+				const currentMode = targetRegion === "cn" ? config.cnRoutingMode : config.routingMode;
+				const currentActive = targetRegion === "cn" ? config.cnActiveAccountId : config.activeAccountId;
+				const nextMode = patch[fields.routingMode] ?? currentMode;
+				const nextActive = typeof patch[fields.activeAccountId] === "string" ? patch[fields.activeAccountId] : currentActive;
+				if (nextMode === "manual" && (!nextActive || !accounts.some((account) => account.id === nextActive && account.enabled !== false))) {
+					const firstEnabled = accounts.find((account) => account.enabled !== false);
+					patch[fields.activeAccountId] = firstEnabled?.id ?? "";
 				}
 				const next = Object.keys(patch).length > 0 ? await updateOwnConfig(patch) : config;
-				if (typeof body.workspaceId === "string" || regionChanged) invalidateQuotaCache();
+				if (workspaceChangedFor !== null) {
+					invalidateQuotaCache(workspaceChangedFor, targetRegion);
+					pools[targetRegion].reset(workspaceChangedFor);
+				}
 				if (regionChanged) {
-					resetLoginState();
+					cancelLogin();
+					invalidateQuotaCache();
+					catalog = new Map();
 					liveIds = [];
 					mediaIds = [];
 					liveAt = 0;
@@ -649,19 +882,7 @@ export function apply(ctx, rawConfig = {}) {
 					catalogBase = null;
 					void refreshCatalog({ force: true });
 				}
-				res.end(JSON.stringify({
-					ok: true,
-					region: regionOf(next),
-					baseURL: next.baseURL,
-					apiKeyEnv: runtimeRefOf(next),
-					keyConfigured: (await resolveCredential(ctx, runtimeRefOf(next))) !== undefined,
-					defaultApi: next.defaultApi,
-					showUsage: next.showUsage,
-					accountConfigured: (await resolveCredential(ctx, controlRefOf(next))) !== undefined,
-					accountEmail: accountEmailOf(next),
-					workspaceId: workspaceIdOf(next),
-					modelSource: modelSourceOf(next)
-				}));
+				res.end(JSON.stringify(await payload(next)));
 			} catch (error) {
 				res.statusCode = 400;
 				res.end(JSON.stringify({ ok: false, error: error instanceof Error ? error.message : String(error) }));
@@ -677,13 +898,77 @@ export function apply(ctx, rawConfig = {}) {
 	const quotaCache = new Map();
 	/** @type {Map<string, Promise<any>>} */
 	const quotaInflight = new Map();
-	let quotaEpoch = 0;
-	const invalidateQuotaCache = () => {
-		quotaEpoch += 1;
-		quotaCache.clear();
-		quotaInflight.clear();
+	/** @type {Map<string, number>} */
+	const quotaEpochs = new Map();
+	/** @param {string} [accountId] @param {unknown} [region] */
+	const invalidateQuotaCache = (accountId, region = regionOf(resolved())) => {
+		if (typeof accountId !== "string" || accountId.length === 0) {
+			quotaCache.clear();
+			quotaInflight.clear();
+			const keys = new Set(quotaEpochs.keys());
+			for (const id of REGION_IDS) {
+				for (const account of effectiveAccounts(resolved(), id)) keys.add(accountStateKey(id, account.id));
+			}
+			for (const key of keys) quotaEpochs.set(key, (quotaEpochs.get(key) ?? 0) + 1);
+			return;
+		}
+		const key = accountStateKey(region, accountId);
+		quotaEpochs.set(key, (quotaEpochs.get(key) ?? 0) + 1);
+		quotaCache.delete(key);
+		quotaInflight.delete(key);
 	};
 	const QUOTA_CACHE_MS = 60000;
+	/**
+	 * Read one account's quota through the shared cache. Both the card and the
+	 * automatic router use this, so an open sidebar and a request never double
+	 * the control-plane traffic.
+	 * @param {Record<string, any>} account
+	 * @param {{ force?: boolean, timeoutMs?: number, locale?: "zh"|"en", region?: unknown }} [options]
+	 */
+	async function readQuotaForAccount(account, { force = false, timeoutMs = 20000, locale = uiLocale(ctx), region = regionOf(resolved()) } = {}) {
+		const normalizedRegion = normalizeRegion(region);
+		const cacheKey = accountStateKey(normalizedRegion, account.id);
+		const cached = quotaCache.get(cacheKey);
+		if (!force && cached !== undefined && Date.now() - cached.at < QUOTA_CACHE_MS) return cached.value;
+		let pending = quotaInflight.get(cacheKey);
+		if (pending === undefined) {
+			const epoch = quotaEpochs.get(cacheKey) ?? 0;
+			pending = (async () => {
+				const controlKey = await resolveCredential(ctx, account.controlKeyEnv);
+				const quota = controlKey === undefined
+					? { ok: false, source: "account", windows: [], error: "not signed in to an OpenDesign account — use the OpenDesign account sign-in on this card" }
+					: await readAccountQuota({ controlKey, workspaceId: account.workspaceId ?? "", locale, timeoutMs, region: normalizedRegion });
+				// a successful read is cached; a failure is not, so the next open retries
+				if (quota.ok === true && (quotaEpochs.get(cacheKey) ?? 0) === epoch) quotaCache.set(cacheKey, { at: Date.now(), value: quota });
+				return quota;
+			})();
+			quotaInflight.set(cacheKey, pending);
+			const cleanup = () => {
+				if (quotaInflight.get(cacheKey) === pending) quotaInflight.delete(cacheKey);
+			};
+			pending.then(cleanup, cleanup);
+		}
+		return pending;
+	}
+	/**
+	 * Quota hints for automatic routing. Bounded so a slow control plane delays
+	 * one request by at most a few seconds, then inference proceeds with unknown
+	 * quota and relies on runtime errors instead.
+	 * @param {Array<Record<string, any>>} accounts
+	 */
+	async function readQuotasForRouting(accounts) {
+		const map = new Map();
+		const region = regionOf(resolved());
+		const timeoutMs = Math.max(1000, Math.min(resolved().timeoutMs || 15000, 4000));
+		await Promise.all(accounts.map(async (account) => {
+			try {
+				map.set(account.id, await readQuotaForAccount(account, { force: false, timeoutMs, region }));
+			} catch {
+				// Unknown quota stays eligible.
+			}
+		}));
+		return map;
+	}
 	ctx.effect(() => ctx.webServer.register({
 		kind: "exact",
 		path: "/dsh-opendesign-plus/usage",
@@ -695,39 +980,31 @@ export function apply(ctx, rawConfig = {}) {
 				// `showUsage: false` is a hard off, matching the other plus
 				// plugins: answer without touching the control plane.
 				if (config.showUsage !== true) {
-					res.end(JSON.stringify({ ok: true, source: "account", region, disabled: true, showUsage: false, quota: null }));
+					res.end(JSON.stringify({ ok: true, source: "account", region, disabled: true, showUsage: false, quota: null, accounts: [] }));
 					return;
 				}
 				const url = new URL(String(req.url ?? "/"), "http://127.0.0.1");
 				const force = url.searchParams.get("force") === "1";
 				const locale = uiLocale(ctx);
-				const workspaceId = workspaceIdOf(config);
-				const cacheKey = `${region}:${workspaceId}`;
-				const cached = quotaCache.get(cacheKey);
-				if (!force && cached !== undefined && Date.now() - cached.at < QUOTA_CACHE_MS) {
-					res.end(JSON.stringify({ ok: true, source: "account", region, showUsage: config.showUsage !== false, quota: cached.value }));
-					return;
-				}
-				let pending = quotaInflight.get(cacheKey);
-				if (pending === undefined) {
-					const epoch = quotaEpoch;
-					pending = (async () => {
-						const controlKey = await resolveCredential(ctx, controlRefOf(config));
-						const quota = controlKey === undefined
-							? { ok: false, source: "account", windows: [], error: "not signed in to an OpenDesign account — use the OpenDesign account sign-in on this card" }
-							: await readAccountQuota({ controlKey, workspaceId, locale, region });
-						// a successful read is cached; a failure is not, so the next open retries
-						if (quota.ok === true && epoch === quotaEpoch) quotaCache.set(cacheKey, { at: Date.now(), value: quota });
-						return quota;
-					})();
-					quotaInflight.set(cacheKey, pending);
-					const cleanup = () => {
-						if (quotaInflight.get(cacheKey) === pending) quotaInflight.delete(cacheKey);
+				const accounts = accountsOf(config);
+				const routingMode = routingModeOf(config);
+				const activeAccountId = activeAccountIdOf(config);
+				const entries = await Promise.all(accounts.map(async (account) => {
+					const quota = await readQuotaForAccount(account, { force, locale, region });
+					return {
+						accountId: account.id,
+						id: account.id,
+						label: account.label ?? "",
+						email: account.email ?? "",
+						enabled: account.enabled !== false,
+						active: routingMode === "manual" && activeAccountId === account.id,
+						exhausted: quotaExhausted(quota),
+						unavailable: poolOf(config).healthOf(account.id).unavailable,
+						quota
 					};
-					pending.then(cleanup, cleanup);
-				}
-				const quota = await pending;
-				res.end(JSON.stringify({ ok: true, source: "account", region, showUsage: config.showUsage !== false, quota }));
+				}));
+				const primary = accounts[0] ? entries.find((entry) => entry.accountId === accounts[0].id)?.quota ?? null : null;
+				res.end(JSON.stringify({ ok: true, source: "account", region, showUsage: config.showUsage !== false, quota: primary, accounts: entries }));
 			} catch (error) {
 				res.statusCode = 500;
 				res.end(JSON.stringify({ ok: false, error: error instanceof Error ? error.message : String(error) }));
@@ -744,20 +1021,29 @@ export function apply(ctx, rawConfig = {}) {
 	ctx.effect(() => ctx.webServer.register({
 		kind: "exact",
 		path: "/dsh-opendesign-plus/reset-cards",
-		handler: async (_req, res) => {
+		handler: async (req, res) => {
 			jsonResponse(res);
 			try {
 				const config = resolved();
 				const region = regionOf(config);
 				if (config.showUsage !== true) {
-					res.end(JSON.stringify({ ok: true, disabled: true, cards: [], count: 0, firstExpiring: null }));
+					res.end(JSON.stringify({ ok: true, region, disabled: true, cards: [], count: 0, firstExpiring: null, accounts: [] }));
 					return;
 				}
-				const controlKey = await resolveCredential(ctx, controlRefOf(config));
-				const result = controlKey === undefined
-					? { ok: false, cards: [], count: 0, firstExpiring: null, error: "not signed in to an OpenDesign account — use the OpenDesign account sign-in on this card" }
-					: await fetchResetCards(controlKey, { region });
-				res.end(JSON.stringify(result));
+				const accounts = accountsOf(config);
+				const requestedId = new URL(String(req.url ?? "/"), "http://127.0.0.1").searchParams.get("accountId") ?? "";
+				const selected = requestedId.length > 0 ? accounts.filter((account) => account.id === requestedId) : accounts;
+				if (requestedId.length > 0 && selected.length === 0) throw new Error("account not found");
+				const results = await Promise.all(selected.map(async (account) => {
+					const controlKey = await resolveCredential(ctx, account.controlKeyEnv);
+					const result = controlKey === undefined
+						? { ok: false, cards: [], count: 0, firstExpiring: null, error: "not signed in to an OpenDesign account — use the OpenDesign account sign-in on this card" }
+						: await fetchResetCards(controlKey, { region });
+					return { accountId: account.id, label: account.label ?? "", email: account.email ?? "", enabled: account.enabled !== false, ...result };
+				}));
+				const primary = accounts[0] ? results.find((entry) => entry.accountId === accounts[0].id) : undefined;
+				const top = primary ?? { ok: false, cards: [], count: 0, firstExpiring: null, error: "not signed in to an OpenDesign account — use the OpenDesign account sign-in on this card" };
+				res.end(JSON.stringify({ ...top, region, accounts: results }));
 			} catch (error) {
 				res.statusCode = 500;
 				res.end(JSON.stringify({ ok: false, cards: [], count: 0, firstExpiring: null, error: error instanceof Error ? error.message : String(error) }));
@@ -775,27 +1061,34 @@ export function apply(ctx, rawConfig = {}) {
 				const config = resolved();
 				const region = regionOf(config);
 				if (config.showUsage !== true) throw new Error("usage is disabled in settings; turn it on before using a reset card");
-				const controlKey = await resolveCredential(ctx, controlRefOf(config));
-				if (controlKey === undefined) throw new Error("not signed in to an OpenDesign account — use the OpenDesign account sign-in on this card");
-				let workspaceId = workspaceIdOf(config);
+				const body = await readJsonBody(req).catch(() => ({}));
+				const accounts = accountsOf(config);
+				const requestedId = typeof body.accountId === "string" ? body.accountId.trim() : "";
+				const account = requestedId.length > 0 ? accounts.find((candidate) => candidate.id === requestedId) : accounts[0];
+				if (account === undefined) throw new Error(requestedId.length > 0 ? "account not found" : "no OpenDesign account is configured");
+				const accountId = account.id;
+				const who = accountDisplayName(account);
+				const controlKey = await resolveCredential(ctx, account.controlKeyEnv);
+				if (controlKey === undefined) throw new Error(`not signed in to OpenDesign account ${who} — use the OpenDesign account sign-in on this card`);
+				let workspaceId = account.workspaceId ?? "";
 				if (workspaceId.length === 0) workspaceId = (await fetchCurrentWorkspace({ controlKey, region })).id;
-				const pending = await readPendingReset();
+				const pending = await readPendingReset({ region, accountId });
 				/** @type {Awaited<ReturnType<typeof postResetCard>>|undefined} */
 				let posted;
-				/** @type {{ cardId: string, workspaceId: string, operationId: string, startedAt?: number, region: "global"|"cn" }} */
+				/** @type {{ cardId: string, workspaceId: string, operationId: string, startedAt?: number, accountId?: string }} */
 				let spend;
 				if (pending !== null) {
-					if (pending.region !== region) throw new Error("a pending reset belongs to another region; finish or clear it before switching regions");
-					if (pending.workspaceId !== workspaceId) throw new Error("a pending reset belongs to another workspace; finish or clear it before switching workspaces");
+					if (pending.workspaceId !== workspaceId) throw new Error(`a pending reset for ${who} belongs to another workspace; finish or clear it before switching workspaces`);
 					const op = await readResetOperation(controlKey, pending, { region });
 					if (op.kind === "landed") {
-						await clearPendingReset();
-						invalidateQuotaCache();
-						res.end(JSON.stringify({ ok: true, settled: true, used: true, cardId: pending.cardId, cleared: Array.isArray(op.body?.windows) ? op.body.windows.map((w) => /** @type {any} */ (w)?.name || windowLabel(/** @type {any} */ (w)?.durationSeconds)) : [] }));
+						await clearPendingReset({ region, accountId });
+						invalidateQuotaCache(accountId, region);
+						poolOf(config).reset(accountId);
+						res.end(JSON.stringify({ ok: true, settled: true, used: true, accountId, cardId: pending.cardId, cleared: Array.isArray(op.body?.windows) ? op.body.windows.map((w) => /** @type {any} */ (w)?.name || windowLabel(/** @type {any} */ (w)?.durationSeconds)) : [] }));
 						return;
 					}
 					if (op.kind === "failed") {
-						await clearPendingReset();
+						await clearPendingReset({ region, accountId });
 						res.end(JSON.stringify({ ok: false, error: `the reset ${op.state ?? "failed"}: nothing was cleared, and that card is gone` }));
 						return;
 					}
@@ -804,25 +1097,25 @@ export function apply(ctx, rawConfig = {}) {
 						return;
 					}
 					// no-record: only now is it safe to re-ask the SAME operation, card and workspace
-					spend = pending;
+					spend = { ...pending, accountId };
 					if (resolved().showUsage !== true) throw new Error("usage was disabled before the reset was submitted");
 					posted = await postResetCard(controlKey, pending, { region });
 				} else {
 					const cards = await fetchResetCards(controlKey, { region });
 					if (cards.ok !== true) throw new Error(cards.error ?? "could not read the reset cards");
 					if (cards.count === 0) {
-						res.end(JSON.stringify({ ok: false, error: "there are no reset cards available" }));
+						res.end(JSON.stringify({ ok: false, error: `there are no reset cards available for ${who}` }));
 						return;
 					}
 					const first = cards.firstExpiring;
-					spend = { cardId: first.id, workspaceId, operationId: newOperationId(), startedAt: Date.now(), region };
+					spend = { cardId: first.id, workspaceId, operationId: newOperationId(), startedAt: Date.now(), region, accountId };
 					if (resolved().showUsage !== true) throw new Error("usage was disabled before the reset was submitted");
-					await savePendingReset(spend);
+					await savePendingReset(spend, { region, accountId });
 					// Persisting the pending id is asynchronous; a switch flipped off
 					// while that write was in flight must not submit the spend. The
 					// pending record is still unsent, so clearing it is safe.
 					if (resolved().showUsage !== true) {
-						await clearPendingReset();
+						await clearPendingReset({ region, accountId });
 						throw new Error("usage was disabled before the reset was submitted");
 					}
 					posted = await postResetCard(controlKey, spend, { region });
@@ -830,14 +1123,15 @@ export function apply(ctx, rawConfig = {}) {
 				if (posted.ok) {
 					const outcome = operationOutcome(posted.body, spend);
 					if (outcome === "landed") {
-						await clearPendingReset();
-						invalidateQuotaCache();
+						await clearPendingReset({ region, accountId });
+						invalidateQuotaCache(accountId, region);
+						poolOf(config).reset(accountId);
 						const cleared = Array.isArray(posted.body?.windows) ? posted.body.windows.map((w) => /** @type {any} */ (w)?.name || windowLabel(/** @type {any} */ (w)?.durationSeconds)) : [];
-						res.end(JSON.stringify({ ok: true, used: true, cardId: spend.cardId, cleared }));
+						res.end(JSON.stringify({ ok: true, used: true, accountId, cardId: spend.cardId, cleared }));
 						return;
 					}
 					if (outcome === "failed") {
-						await clearPendingReset();
+						await clearPendingReset({ region, accountId });
 						res.end(JSON.stringify({ ok: false, error: `the reset ${posted.body?.state ?? "failed"}: nothing was cleared, and that card is gone` }));
 						return;
 					}
@@ -846,7 +1140,7 @@ export function apply(ctx, rawConfig = {}) {
 					return;
 				}
 				if (FINAL_STATUSES.includes(posted.status)) {
-					await clearPendingReset();
+					await clearPendingReset({ region, accountId });
 					const why = posted.body?.error?.message ?? posted.body?.message ?? posted.error ?? `HTTP ${posted.status}`;
 					res.end(JSON.stringify({ ok: false, error: `the reset was refused: ${String(why).slice(0, 160)}` }));
 					return;
@@ -868,8 +1162,10 @@ export function apply(ctx, rawConfig = {}) {
 	// owns the polling loop and stores both keys in DSH credentials; neither key
 	// is ever returned to the browser. On approval the usage source switches to
 	// `account`, which reads the plan with the control key and needs no cookie.
-	/** @type {{ state: string, region: "global"|"cn", deviceId: string, deviceSecret: string, userCode: string, url: string, interval: number, expiresAt: number, error: string|null, account: { email: string, uid: string }|null, workspaceId: string|null } } */
-	let login = { state: "idle", region: regionOf(resolved()), deviceId: "", deviceSecret: "", userCode: "", url: "", interval: 2, expiresAt: 0, error: null, account: null, workspaceId: null };
+	/** Credential holding the control key (`vela_ctrl_…`) the sign-in returns. */
+	const CONTROL_KEY_REF = LEGACY_CONTROL_REF;
+	/** @type {{ state: string, deviceId: string, deviceSecret: string, userCode: string, url: string, interval: number, expiresAt: number, error: string|null, account: { email: string, uid: string }|null, workspaceId: string|null, targetAccountId: string|null } } */
+	let login = { state: "idle", region: regionOf(resolved()), deviceId: "", deviceSecret: "", userCode: "", url: "", interval: 2, expiresAt: 0, error: null, account: null, workspaceId: null, targetAccountId: null };
 	/** @type {ReturnType<typeof setTimeout>|undefined} */
 	let loginTimer;
 	let loginGeneration = 0;
@@ -884,14 +1180,10 @@ export function apply(ctx, rawConfig = {}) {
 		stopLoginTimer();
 		if (login.state === "pending") login = { ...login, state: "idle", error: null };
 	};
-	function resetLoginState() {
-		loginGeneration += 1;
-		stopLoginTimer();
-		login = {
-			state: "idle", region: regionOf(resolved()), deviceId: "", deviceSecret: "", userCode: "", url: "",
-			interval: 2, expiresAt: 0, error: null, account: null, workspaceId: null
-		};
-	}
+	const idleLoginFor = (region) => ({
+		state: "idle", region, deviceId: "", deviceSecret: "", userCode: "", url: "",
+		interval: 2, expiresAt: 0, error: null, account: null, workspaceId: null, targetAccountId: null
+	});
 	// clear any pending timer when the plugin is disposed
 	ctx.effect(() => () => {
 		loginGeneration += 1;
@@ -907,7 +1199,8 @@ export function apply(ctx, rawConfig = {}) {
 			: {}),
 		error: login.error,
 		account: login.account,
-		workspaceId: login.workspaceId
+		workspaceId: login.workspaceId,
+		targetAccountId: login.targetAccountId
 	});
 
 	/**
@@ -932,26 +1225,36 @@ export function apply(ctx, rawConfig = {}) {
 		if (generation !== loginGeneration) return;
 		if (result !== null && result.state === "approved") {
 			try {
-				const credentials = ctx.get("credentials");
-				if (credentials === undefined) throw new Error("the credentials service is not mounted, so the sign-in cannot be stored");
 				const config = resolved();
-				await credentials.set(credentialRef(controlKeyRef(region)), result.controlKey);
-				// the runtime key is the inference credential; the sign-in is the only way it is written
-				await credentials.set(credentialRef(runtimeKeyRef(region, config.apiKeyEnv)), result.runtimeKey);
 				let workspaceId = "";
 				try {
 					workspaceId = (await fetchCurrentWorkspace({ controlKey: result.controlKey, region })).id;
 				} catch {
 					workspaceId = ""; // the account reader discovers it on the first usage read
 				}
-				await updateOwnConfig(accountPatch(region, result.email, workspaceId));
+				const merged = mergeSignedInAccount(config, {
+					email: result.email,
+					uid: result.uid,
+					workspaceId,
+					targetAccountId: login.targetAccountId,
+					now: Date.now()
+				}, region);
+				const target = merged.account;
+				// Store both keys before publishing the account, and never expose
+				// either key through login state or the config route.
+				await storeAccountKeys(target, { runtimeKey: result.runtimeKey, controlKey: result.controlKey });
+				await persistAccounts(region, merged.accounts);
+				invalidateQuotaCache(target.id, region);
+				pools[region].reset(target.id);
+				void refreshCatalog({ force: true });
 				login = {
 					...login,
 					state: "approved",
 					region,
 					error: null,
-					account: { email: result.email, uid: result.uid },
-					workspaceId: workspaceId.length > 0 ? workspaceId : null
+					account: { email: target.email || result.email, uid: target.uid || result.uid },
+					workspaceId: target.workspaceId ? target.workspaceId : null,
+					targetAccountId: target.id
 				};
 			} catch (error) {
 				login = { ...login, state: "error", error: error instanceof Error ? error.message : String(error) };
@@ -972,12 +1275,16 @@ export function apply(ctx, rawConfig = {}) {
 		kind: "exact",
 		path: "/dsh-opendesign-plus/login/start",
 		handler: async (req, res) => {
-			jsonResponse(res);
-			try {
-				assertMutationRequest(req);
-				cancelLogin();
+      jsonResponse(res);
+      try {
+        assertMutationRequest(req);
+        const body = await readJsonBody(req).catch(() => ({}));
+        const config = resolved();
+        const region = regionOf(config);
+        const targetAccountId = typeof body.accountId === "string" ? body.accountId.trim() : "";
+        if (targetAccountId.length > 0 && findAccount(config, targetAccountId, region) === null) throw new Error("the account to sign in again no longer exists");
+        cancelLogin();
 				const generation = loginGeneration;
-				const region = regionOf(resolved());
 				const device = await startDeviceAuthorization({ region });
 				login = {
 					state: "pending",
@@ -988,10 +1295,11 @@ export function apply(ctx, rawConfig = {}) {
 					url: device.activationUrl,
 					interval: device.interval,
 					expiresAt: device.expiresAt,
-					error: null,
-					account: null,
-					workspaceId: null
-				};
+          error: null,
+          account: null,
+          workspaceId: null,
+          targetAccountId: targetAccountId.length > 0 ? targetAccountId : null
+        };
 				loginTimer = setTimeout(() => {
 					void pollLogin(generation);
 				}, Math.max(1, device.interval) * 1000);
@@ -1008,19 +1316,22 @@ export function apply(ctx, rawConfig = {}) {
 		kind: "exact",
 		path: "/dsh-opendesign-plus/login/status",
 		handler: async (_req, res) => {
-			jsonResponse(res);
-			const config = resolved();
-			const region = regionOf(config);
-			const snapshot = login.region === region
-				? loginSnapshot()
-				: { state: "idle", region, error: null, account: null, workspaceId: null };
-			res.end(JSON.stringify({
-				ok: true,
-				...snapshot,
-				controlKeyRef: controlKeyRef(region),
-				accountConfigured: (await resolveCredential(ctx, controlRefOf(config))) !== undefined,
-				accountEmail: accountEmailOf(config)
-			}));
+      jsonResponse(res);
+      const config = resolved();
+      const region = regionOf(config);
+      const accounts = await describeAccounts(config);
+      const primary = accounts[0] ?? null;
+      const snapshot = login.region === region
+        ? loginSnapshot()
+        : { state: "idle", region, error: null, account: null, workspaceId: null, targetAccountId: null };
+      res.end(JSON.stringify({
+        ok: true,
+        ...snapshot,
+        controlKeyRef: controlKeyRef(region),
+        accountConfigured: accounts.some((account) => account.controlConfigured),
+        accountEmail: primary?.email ?? "",
+        accounts
+      }));
 		}
 	}), "dsh-opendesign-plus: sign-in status route");
 
@@ -1044,44 +1355,147 @@ export function apply(ctx, rawConfig = {}) {
 		kind: "exact",
 		path: "/dsh-opendesign-plus/logout",
 		handler: async (req, res) => {
-			jsonResponse(res);
-			try {
-				assertMutationRequest(req);
-				cancelLogin();
-				const config = resolved();
-				const region = regionOf(config);
-				const credentials = ctx.get("credentials");
-				const clearRef = async (refName) => {
-					if (credentials === undefined || typeof refName !== "string" || refName.length === 0) return;
-					const ref = credentialRef(refName);
-					if (typeof credentials.unset === "function") await credentials.unset(ref);
-					else if (typeof credentials.remove === "function") await credentials.remove(ref);
-					else if (typeof credentials.set === "function") await credentials.set(ref, "");
-				};
-				await Promise.all([clearRef(controlKeyRef(region)), clearRef(runtimeRefOf(config))]);
-				await updateOwnConfig(accountPatch(region, "", ""));
-				invalidateQuotaCache();
-				liveIds = [];
-				mediaIds = [];
-				liveAt = 0;
-				liveError = null;
-				catalogBase = null;
-				resetLoginState();
-				res.end(JSON.stringify({
-					ok: true,
-					...loginSnapshot(),
-					controlKeyRef: controlKeyRef(region),
-					accountConfigured: false,
-					accountEmail: ""
-				}));
+      jsonResponse(res);
+      try {
+        assertMutationRequest(req);
+        const body = await readJsonBody(req).catch(() => ({}));
+        cancelLogin();
+        const config = resolved();
+        const region = regionOf(config);
+        const fields = accountFields(region);
+        const accounts = effectiveAccounts(config, region);
+        const requestedId = typeof body.accountId === "string" ? body.accountId.trim() : "";
+        const target = requestedId.length > 0 ? accounts.find((account) => account.id === requestedId) : accounts[0];
+        if (requestedId.length > 0 && target === undefined) throw new Error("account not found");
+        if (target !== undefined) {
+          const pending = await readPendingReset({ region, accountId: target.id });
+          if (pending !== null) throw new Error(`OpenDesign account ${accountDisplayName(target)} has an unconfirmed reset-card operation; resolve it before removing the account`);
+          await Promise.all([clearCredentialRef(target.apiKeyEnv), clearCredentialRef(target.controlKeyEnv)]);
+        }
+        const remaining = accounts.filter((account) => account !== target);
+        const currentActive = region === "cn" ? config.cnActiveAccountId : config.activeAccountId;
+        const keepActive = remaining.some((account) => account.id === currentActive);
+        const nextActive = keepActive ? currentActive : (remaining.find((account) => account.enabled !== false)?.id ?? remaining[0]?.id ?? "");
+        await persistAccounts(region, remaining, nextActive !== currentActive ? { [fields.activeAccountId]: nextActive } : {});
+        if (target !== undefined) {
+          invalidateQuotaCache(target.id, region);
+          pools[region].forget(target.id);
+          accountCatalogs.delete(accountStateKey(region, target.id));
+        }
+        if (remaining.length > 0) {
+          void refreshCatalog({ force: true });
+        } else {
+          invalidateQuotaCache();
+          catalog = new Map();
+          liveIds = [];
+          mediaIds = [];
+          liveAt = 0;
+          liveError = null;
+          catalogBase = null;
+          const prefix = `${region}:`;
+          for (const key of [...accountCatalogs.keys()]) if (key.startsWith(prefix)) accountCatalogs.delete(key);
+        }
+        login = idleLoginFor(region);
+        const rows = await describeAccounts(resolved());
+        res.end(JSON.stringify({
+          ok: true,
+          ...loginSnapshot(),
+          region,
+          controlKeyRef: controlKeyRef(region),
+          removedId: target?.id ?? null,
+          accountConfigured: rows.some((account) => account.controlConfigured),
+          accountEmail: rows[0]?.email ?? "",
+          accounts: rows
+        }));
 			} catch (error) {
 				res.statusCode = 400;
 				res.end(JSON.stringify({ ok: false, error: error instanceof Error ? error.message : String(error) }));
 			}
 		}
-	}), "dsh-opendesign-plus: sign-out route");
+  }), "dsh-opendesign-plus: sign-out route");
 
-	// ── chat commands ──────────────────────────────────────────────────────
+  // ── account management ─────────────────────────────────────────────────
+  ctx.effect(() => ctx.webServer.register({
+    kind: "exact",
+    path: "/dsh-opendesign-plus/accounts/update",
+    handler: async (req, res) => {
+      jsonResponse(res);
+      try {
+        assertMutationRequest(req);
+        const body = await readJsonBody(req);
+        const config = resolved();
+        const region = regionOf(config);
+        const fields = accountFields(region);
+        const accounts = effectiveAccounts(config, region).map((account) => ({ ...account }));
+        const target = accounts.find((account) => account.id === body.accountId);
+        if (target === undefined) throw new Error("account not found");
+        let enabledChanged = false;
+        let workspaceChanged = false;
+        if (body.label !== undefined) {
+          if (typeof body.label !== "string") throw new Error("label must be a string");
+          const label = body.label.trim();
+          if (label.length > 80) throw new Error("label must be at most 80 characters");
+          target.label = label;
+        }
+        if (body.enabled !== undefined) {
+          if (typeof body.enabled !== "boolean") throw new Error("enabled must be a boolean");
+          enabledChanged = target.enabled !== body.enabled;
+          target.enabled = body.enabled;
+        }
+        if (body.workspaceId !== undefined) {
+          if (typeof body.workspaceId !== "string") throw new Error("workspaceId must be a string");
+          const next = body.workspaceId.trim();
+          workspaceChanged = next !== target.workspaceId;
+          target.workspaceId = next;
+        }
+        const extra = {};
+        const currentActive = region === "cn" ? config.cnActiveAccountId : config.activeAccountId;
+        if (target.enabled === false && currentActive === target.id) {
+          extra[fields.activeAccountId] = accounts.find((account) => account.id !== target.id && account.enabled !== false)?.id ?? "";
+        }
+        await persistAccounts(region, accounts, extra);
+        if (workspaceChanged) invalidateQuotaCache(target.id, region);
+        if (enabledChanged || workspaceChanged) {
+          if (target.enabled === false) poolOf(config).forget(target.id);
+          else poolOf(config).reset(target.id);
+        }
+        if (enabledChanged) void refreshCatalog({ force: true });
+        res.end(JSON.stringify({ ok: true, region, accounts: await describeAccounts(resolved()) }));
+      } catch (error) {
+        res.statusCode = 400;
+        res.end(JSON.stringify({ ok: false, error: error instanceof Error ? error.message : String(error) }));
+      }
+    }
+  }), "dsh-opendesign-plus: account update route");
+
+  ctx.effect(() => ctx.webServer.register({
+    kind: "exact",
+    path: "/dsh-opendesign-plus/accounts/move",
+    handler: async (req, res) => {
+      jsonResponse(res);
+      try {
+        assertMutationRequest(req);
+        const body = await readJsonBody(req);
+        const config = resolved();
+        const region = regionOf(config);
+        const accounts = effectiveAccounts(config, region).map((account) => ({ ...account }));
+        const index = accounts.findIndex((account) => account.id === body.accountId);
+        if (index < 0) throw new Error("account not found");
+        if (body.direction !== "up" && body.direction !== "down") throw new Error("direction must be up or down");
+        const to = index + (body.direction === "up" ? -1 : 1);
+        if (to >= 0 && to < accounts.length) {
+          [accounts[index], accounts[to]] = [accounts[to], accounts[index]];
+          await persistAccounts(region, accounts);
+        }
+        res.end(JSON.stringify({ ok: true, region, accounts: await describeAccounts(resolved()) }));
+      } catch (error) {
+        res.statusCode = 400;
+        res.end(JSON.stringify({ ok: false, error: error instanceof Error ? error.message : String(error) }));
+      }
+    }
+  }), "dsh-opendesign-plus: account move route");
+
+  // ── chat commands ──────────────────────────────────────────────────────
 	if (typeof ctx.commands?.register === "function") {
 		ctx.commands.register({
 			name: "opendesign-plus-refresh",
@@ -1089,15 +1503,13 @@ export function apply(ctx, rawConfig = {}) {
 			handler: async () => {
 				try {
 					const config = resolved();
+					const region = regionOf(config);
+					const existing = modelsOf(config);
 					await refreshCatalog({ force: true });
 					if (liveError !== null) throw new Error(liveError);
-					const existing = modelsOf(config);
 					const previous = new Set(existing.map((model) => model.id));
 					const models = buildModelEntries(liveIds, existing);
-					const region = regionOf(config);
-					await updateOwnConfig(region === "cn"
-						? { cnModels: models, cnModelSource: "selected" }
-						: { models, modelSource: "selected" });
+					await updateOwnConfig(region === "cn" ? { cnModels: models, cnModelSource: "selected" } : { models, modelSource: "selected" });
 					const added = liveIds.filter((id) => !previous.has(id)).length;
 					const removed = [...previous].filter((id) => !liveIds.includes(id)).length;
 					const zh = uiLocale(ctx) === "zh";
@@ -1117,36 +1529,55 @@ export function apply(ctx, rawConfig = {}) {
 			name: "opendesign-plus-usage",
 			description: "show OpenDesign subscription quota windows and remaining reset cards",
 			handler: async () => {
-				try {
-					const config = resolved();
-					const region = regionOf(config);
-					const controlKey = await resolveCredential(ctx, controlRefOf(config));
-					if (controlKey === undefined) {
-						throw new Error("not signed in to an OpenDesign account — sign in from Settings → Plugins → OpenDesign Plus");
-					}
-					const zh = uiLocale(ctx) === "zh";
-					const locale = zh ? "zh" : "en";
-					const [quota, cards] = await Promise.all([
-						readAccountQuota({ controlKey, workspaceId: workspaceIdOf(config), locale, region }),
-						fetchResetCards(controlKey, { region }).catch(() => null)
-					]);
-					if (quota.ok !== true) throw new Error(quota.error ?? "quota request failed");
-					const lines = [zh ? "OpenDesign 订阅用量:" : "OpenDesign plan usage:"];
-					for (const window of quota.windows) {
-						const usedPct = Math.round(Number(window.usedPercent ?? (100 - (Number(window.percent) || 0))) || 0);
-						const reset = typeof window.resetAt === "number" && window.resetAt > 0
-							? (zh
-								? `, ${new Date(window.resetAt).toLocaleString("zh-CN")} 重置`
-								: `, resets ${new Date(window.resetAt).toLocaleString("en-US")}`)
-							: "";
-						lines.push(zh
-							? `  ${window.label || window.id}: 已用 ${usedPct}% (${window.remaining}/${window.limit} 剩余)${reset}`
-							: `  ${window.label || window.id}: ${usedPct}% used (${window.remaining}/${window.limit} left)${reset}`);
-					}
-					if (cards && cards.ok === true) {
-						lines.push(zh ? `  重置卡: ${cards.count} 张` : `  Reset cards: ${cards.count}`);
-					}
-					return { kind: "success", text: lines.join("\n") };
+        try {
+          const config = resolved();
+          const region = regionOf(config);
+          const accounts = accountsOf(config);
+          if (accounts.length === 0) throw new Error("not signed in to an OpenDesign account — sign in from Settings → Plugins → OpenDesign Plus");
+          const zh = uiLocale(ctx) === "zh";
+          const locale = zh ? "zh" : "en";
+          const regionLabel = region === "cn" ? (zh ? "国内站" : "China") : (zh ? "国际站" : "International");
+          const lines = [zh ? `OpenDesign 订阅用量（${regionLabel}）:` : `OpenDesign plan usage (${regionLabel}):`];
+          let reported = 0;
+          let lastError = null;
+          for (const account of accounts) {
+            const label = accountDisplayName(account);
+            if (accounts.length > 1) lines.push(`  ${label}${account.enabled === false ? (zh ? "（已停用）" : " (disabled)") : ""}:`);
+            const controlKey = await resolveCredential(ctx, account.controlKeyEnv);
+            if (controlKey === undefined) {
+              lastError = new Error("not signed in to an OpenDesign account — sign in from Settings → Plugins → OpenDesign Plus");
+              if (accounts.length === 1) throw lastError;
+              lines.push(`    ${lastError.message}`);
+              continue;
+            }
+            const [quota, cards] = await Promise.all([
+              readQuotaForAccount(account, { force: true, locale, region }),
+              fetchResetCards(controlKey, { region }).catch(() => null)
+            ]);
+            if (quota.ok !== true) {
+              lastError = new Error(quota.error ?? "quota request failed");
+              if (accounts.length === 1) throw lastError;
+              lines.push(`    ${lastError.message}`);
+              continue;
+            }
+            reported += 1;
+            for (const window of quota.windows) {
+              const usedPct = Math.round(Number(window.usedPercent ?? (100 - (Number(window.percent) || 0))) || 0);
+              const reset = typeof window.resetAt === "number" && window.resetAt > 0
+                ? (zh
+                  ? `, ${new Date(window.resetAt).toLocaleString("zh-CN")} 重置`
+                  : `, resets ${new Date(window.resetAt).toLocaleString("en-US")}`)
+                : "";
+              lines.push(zh
+                ? `  ${window.label || window.id}: 已用 ${usedPct}% (${window.remaining}/${window.limit} 剩余)${reset}`
+                : `  ${window.label || window.id}: ${usedPct}% used (${window.remaining}/${window.limit} left)${reset}`);
+            }
+            if (cards && cards.ok === true) {
+              lines.push(zh ? `  重置卡: ${cards.count} 张` : `  Reset cards: ${cards.count}`);
+            }
+          }
+          if (reported === 0 && lastError !== null) throw lastError;
+          return { kind: "success", text: lines.join("\n") };
 				} catch (error) {
 					return { kind: "error", text: error instanceof Error ? error.message : String(error) };
 				}

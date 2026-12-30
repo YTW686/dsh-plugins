@@ -1,6 +1,7 @@
 // @ts-check
 
 import { MODEL_SOURCES, WIRE_PROTOCOLS, createConfigSchema } from "@yumusb/dsh-plugin-kit/config-schema";
+import { normalizeAccountList } from "./accounts.js";
 import { REGION_IDS } from "./regions.js";
 
 // A checkout-installed plugin may have no resolvable node_modules beyond
@@ -35,6 +36,25 @@ export const DEFAULTS = Object.freeze({
 	cnAccountEmail: "",
 	cnWorkspaceId: "",
 	/**
+	 * Global-region multi-account registry. Empty on a legacy profile, which is
+	 * treated as the implicit `legacy` account until the first account write.
+	 */
+	accounts: Object.freeze([]),
+	/** True once the global `accounts` list is authoritative (including empty). */
+	accountsInitialized: false,
+	/** `auto` pools global accounts; `manual` pins one selected global account. */
+	routingMode: "auto",
+	/** Global account used by manual routing; empty means the first enabled one. */
+	activeAccountId: "",
+	/** China-region multi-account registry; mirrors the global pool fields. */
+	cnAccounts: Object.freeze([]),
+	/** True once the China `cnAccounts` list is authoritative (including empty). */
+	cnAccountsInitialized: false,
+	/** `auto` pools China accounts; `manual` pins one selected China account. */
+	cnRoutingMode: "auto",
+	/** China account used by manual routing; empty means the first enabled one. */
+	cnActiveAccountId: "",
+	/**
 	 * `catalog` serves everything the live gateway lists while `models` is
 	 * empty; `selected` serves EXACTLY `models` (an empty list means nothing
 	 * enabled).
@@ -65,6 +85,12 @@ const SCALARS = Object.freeze({
 	workspaceId: "string",
 	cnAccountEmail: "string",
 	cnWorkspaceId: "string",
+	accountsInitialized: "boolean",
+	routingMode: "string",
+	activeAccountId: "string",
+	cnAccountsInitialized: "boolean",
+	cnRoutingMode: "string",
+	cnActiveAccountId: "string",
 	modelSource: "string",
 	cnModelSource: "string",
 	retries: "number",
@@ -74,11 +100,13 @@ const SCALARS = Object.freeze({
 	defaultMaxTokens: "number"
 });
 
+const ACCOUNT_ID_RE = /^[A-Za-z0-9_]{1,48}$/;
+
 export const Config = createConfigSchema({
 	vendor: "dsh-opendesign-plus",
 	defaults: DEFAULTS,
 	scalars: SCALARS,
-	extraValidate(value, issues) {
+	extraValidate(value, issues, source) {
 		if (!REGION_IDS.includes(/** @type {any} */ (value.region))) {
 			issues.push({ message: `region must be one of ${REGION_IDS.join(", ")}`, path: ["region"] });
 		}
@@ -99,6 +127,28 @@ export const Config = createConfigSchema({
 		if (!MODEL_SOURCES.includes(/** @type {string} */ (value.cnModelSource))) {
 			issues.push({ message: `cnModelSource must be one of ${MODEL_SOURCES.join(", ")}`, path: ["cnModelSource"] });
 		}
+		for (const [modeField, activeField] of [["routingMode", "activeAccountId"], ["cnRoutingMode", "cnActiveAccountId"]]) {
+			if (!["auto", "manual"].includes(value[modeField])) {
+				issues.push({ message: `${modeField} must be auto or manual`, path: [modeField] });
+			}
+			if (typeof value[activeField] !== "string" || (value[activeField].length > 0 && !ACCOUNT_ID_RE.test(value[activeField]))) {
+				issues.push({ message: `${activeField} must be an account id or empty`, path: [activeField] });
+			}
+		}
+		value.accounts = normalizeAccountList(source.accounts, issues, "global");
+		value.cnAccounts = normalizeAccountList(source.cnAccounts, issues, "cn");
+		const globalRefs = new Set();
+		for (const account of value.accounts) {
+			globalRefs.add(account.apiKeyEnv);
+			globalRefs.add(account.controlKeyEnv);
+		}
+		value.cnAccounts.forEach((account, index) => {
+			for (const key of ["apiKeyEnv", "controlKeyEnv"]) {
+				if (globalRefs.has(account[key])) {
+					issues.push({ message: `credential reference "${account[key]}" is used by another account`, path: [`cnAccounts.${index}.${key}`] });
+				}
+			}
+		});
 	},
 	modelFields: ["models", "cnModels"]
 });

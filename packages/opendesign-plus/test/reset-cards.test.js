@@ -87,7 +87,7 @@ test("reading an operation distinguishes no-record from landed and unknown", asy
 	assert.equal(failed.state, "expired");
 });
 
-test("the pending reset record round-trips under DSH_HOME with mode 600 and can be cleared", async () => {
+test("pending reset records round-trip under DSH_HOME isolated by region and account", async () => {
 	const home = await mkdtemp(join(tmpdir(), "odp-reset-"));
 	const env = { ...process.env, DSH_HOME: home };
 	assert.equal(await readPendingReset({ env }), null);
@@ -99,11 +99,26 @@ test("the pending reset record round-trips under DSH_HOME with mode 600 and can 
 	assert.equal(read.operationId, "op-1");
 	assert.equal(typeof read.startedAt, "number");
 	assert.equal(read.region, "global");
+	assert.equal(read.accountId, "legacy");
+	// A China record is stored separately and never overwrites the global one.
 	const cn = { cardId: "c2", workspaceId: "w2", operationId: "op-2", region: "cn" };
 	await savePendingReset(cn, { env });
-	assert.equal((await readPendingReset({ env })).region, "cn");
+	assert.equal((await readPendingReset({ env, region: "cn" })).region, "cn");
+	assert.equal((await readPendingReset({ env })).cardId, "c1");
+	// Each additional account has its own pending record as well.
+	await savePendingReset({ cardId: "c3", workspaceId: "w3", operationId: "op-3", region: "global", accountId: "acc_b" }, { env });
+	assert.equal((await readPendingReset({ env, accountId: "acc_b" })).cardId, "c3");
+	assert.equal((await readPendingReset({ env, region: "cn", accountId: "acc_b" })), null);
+	// Upstream 0.5.0 wrote a China pending record into the single legacy file;
+	// keep recognising it as the CN legacy account without treating it as global.
+	await clearPendingReset({ env, region: "cn" });
 	await clearPendingReset({ env });
+	await clearPendingReset({ env, accountId: "acc_b" });
 	assert.equal(await readPendingReset({ env }), null);
+	const { writeFile } = await import("node:fs/promises");
+	await writeFile(join(home, "dsh-opendesign-plus", "reset-pending.json"), JSON.stringify({ cardId: "c4", workspaceId: "w4", operationId: "op-4", region: "cn" }));
+	assert.equal((await readPendingReset({ env })), null);
+	assert.equal((await readPendingReset({ env, region: "cn" })).cardId, "c4");
 });
 
 test("domestic reset-card reads and operations use api.opendesign.cn", async () => {
