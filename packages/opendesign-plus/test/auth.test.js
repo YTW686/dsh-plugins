@@ -186,3 +186,43 @@ test("a configured workspace skips the workspace lookup, and a refused key is re
 	assert.equal(missing.ok, false);
 	assert.match(missing.error, /not signed in/);
 });
+
+test("the domestic region uses api.opendesign.cn for device auth, workspace and quota", async () => {
+	const calls = [];
+	const fetchImpl = async (url, init) => {
+		const href = String(url);
+		calls.push(href);
+		if (href === "https://api.opendesign.cn/api/v1/cli/device-authorizations") {
+			assert.equal(init.method, "POST");
+			return jsonResponse({
+				deviceId: "dev_cn",
+				deviceSecret: "sec_cn",
+				userCode: "CN1234",
+				activationUrl: "https://go.opendesign.cn/cloud/cli/activate?deviceId=dev_cn&userCode=CN1234",
+				pollIntervalSeconds: 2,
+				expiresAt: "2026-12-29T06:15:00.000Z"
+			}, 201);
+		}
+		if (href.endsWith("/cli/device-authorizations/dev_cn/token")) {
+			// Domestic answers the pending state with explicit null key fields.
+			return jsonResponse({ deviceId: "dev_cn", status: "pending", controlKey: null, runtimeKey: null, user: null });
+		}
+		if (href === "https://api.opendesign.cn/api/v1/workspaces/current") return jsonResponse({ activeWorkspaceId: "wrk_cn" });
+		if (href.endsWith("/workspaces/wrk_cn/billing/preflight")) {
+			return jsonResponse({ codingPlan: { eligible: true, tier: "go", windows: [{ durationSeconds: 18000, usedCredits: "5", limitCredits: "10", remainingCredits: "5" }] } });
+		}
+		if (href.endsWith("/billing/summary")) return jsonResponse({ membershipTier: "go", subscriptionStatus: "active" });
+		return jsonResponse({ error: "not stubbed" }, 404);
+	};
+	const device = await startDeviceAuthorization({ region: "cn", hostname: "cn-host", fetchImpl });
+	assert.equal(device.userCode, "CN1234");
+	assert.match(device.activationUrl, /^https:\/\/go\.opendesign\.cn\/cloud\/cli\/activate/);
+	const pending = await pollDeviceAuthorization({ deviceId: "dev_cn", deviceSecret: "sec_cn" }, { region: "cn", fetchImpl });
+	assert.deepEqual(pending, { state: "pending" });
+	const workspace = await fetchCurrentWorkspace({ controlKey: "vela_ctrl_cn", region: "cn", fetchImpl });
+	assert.equal(workspace.id, "wrk_cn");
+	const quota = await readAccountQuota({ controlKey: "vela_ctrl_cn", region: "cn", fetchImpl });
+	assert.equal(quota.ok, true);
+	assert.equal(quota.windows[0].usedPercent, 50);
+	assert.ok(calls.every((url) => url.startsWith("https://api.opendesign.cn/api/v1/")));
+});

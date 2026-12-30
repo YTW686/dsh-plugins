@@ -37,4 +37,4 @@
 - Account OAuth tokens are sent only to `https://opencode.ai`; custom relay URLs never receive them. Use an API key when pointing at a custom relay.
 - If duplicate models appear in the picker, remove the extra route from the warning shown in the card. If the default model still points at the old route, change it first.
 - The approval page may label this plugin as an unknown OAuth client because it registers its own client; verify the device code before approving.
-- Requires DSH `>=0.1.0-rc.8 <0.4.0-0` and Node.js `>=22.19.0`.
+- Requires DSH `>=0.1.0-rc.8 <0.5.0-0` (verified through `0.4.0-rc.1`) and Node.js `>=22.19.0`.

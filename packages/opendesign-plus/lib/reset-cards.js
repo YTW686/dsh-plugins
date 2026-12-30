@@ -23,7 +23,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
-import { CONTROL_API_ORIGIN } from "./auth.js";
+import { controlApiOrigin, normalizeRegion } from "./regions.js";
 import { dshHome } from "./usage.js";
 import { LEGACY_ACCOUNT_ID } from "./accounts.js";
 
@@ -82,12 +82,12 @@ export function normalizeCard(row, now = Date.now()) {
  * @param {{ fetchImpl?: typeof fetch, timeoutMs?: number, now?: number }} [options]
  * @returns {Promise<{ ok: boolean, cards: Array<{ id: string, state: string, label: string, issuedAt: number|null, expiresAt: number|null }>, count: number, firstExpiring: any, error: string|null }>}
  */
-export async function fetchResetCards(controlKey, { fetchImpl = fetch, timeoutMs = 20000, now = Date.now() } = {}) {
+export async function fetchResetCards(controlKey, { fetchImpl = fetch, timeoutMs = 20000, now = Date.now(), region = "global" } = {}) {
 	if (typeof controlKey !== "string" || controlKey.length === 0) {
 		return { ok: false, cards: [], count: 0, firstExpiring: null, error: "not signed in to an OpenDesign account" };
 	}
 	try {
-		const res = await fetchImpl(`${CONTROL_API_ORIGIN}${CARDS_PATH}?limit=100&tab=available`, {
+		const res = await fetchImpl(`${controlApiOrigin(normalizeRegion(region))}${CARDS_PATH}?limit=100&tab=available`, {
 			headers: { accept: "application/json", authorization: `Bearer ${controlKey}`, "user-agent": USER_AGENT },
 			signal: AbortSignal.timeout(timeoutMs)
 		});
@@ -115,9 +115,9 @@ export async function fetchResetCards(controlKey, { fetchImpl = fetch, timeoutMs
  * @param {{ fetchImpl?: typeof fetch, timeoutMs?: number }} [options]
  * @returns {Promise<{ reachable: boolean, status: number, ok: boolean, body: any, error: string|null }>}
  */
-export async function postResetCard(controlKey, { cardId, workspaceId, operationId }, { fetchImpl = fetch, timeoutMs = 20000 } = {}) {
+export async function postResetCard(controlKey, { cardId, workspaceId, operationId }, { fetchImpl = fetch, timeoutMs = 20000, region = "global" } = {}) {
 	try {
-		const res = await fetchImpl(`${CONTROL_API_ORIGIN}${CARDS_PATH}/${encodeURIComponent(cardId)}/use`, {
+		const res = await fetchImpl(`${controlApiOrigin(normalizeRegion(region))}${CARDS_PATH}/${encodeURIComponent(cardId)}/use`, {
 			method: "POST",
 			headers: { accept: "application/json", "content-type": "application/json", authorization: `Bearer ${controlKey}`, "user-agent": USER_AGENT },
 			body: JSON.stringify({ operationId, workspaceId }),
@@ -161,9 +161,9 @@ export function operationOutcome(body, pending) {
  * @param {{ fetchImpl?: typeof fetch, timeoutMs?: number }} [options]
  * @returns {Promise<{ kind: "landed"|"no-record"|"failed"|"unknown", body?: any, state?: string, error?: string }>}
  */
-export async function readResetOperation(controlKey, pending, { fetchImpl = fetch, timeoutMs = 20000 } = {}) {
+export async function readResetOperation(controlKey, pending, { fetchImpl = fetch, timeoutMs = 20000, region = "global" } = {}) {
 	try {
-		const res = await fetchImpl(`${CONTROL_API_ORIGIN}/api/v1/reset-operations/${encodeURIComponent(pending.operationId)}`, {
+		const res = await fetchImpl(`${controlApiOrigin(normalizeRegion(region))}/api/v1/reset-operations/${encodeURIComponent(pending.operationId)}`, {
 			headers: { accept: "application/json", authorization: `Bearer ${controlKey}`, "user-agent": USER_AGENT },
 			signal: AbortSignal.timeout(timeoutMs)
 		});
@@ -180,28 +180,18 @@ export async function readResetOperation(controlKey, pending, { fetchImpl = fetc
 }
 
 /**
- * Read the pending spend record; `null` when none matches.
- * Each account has its own pending record, so an unresolved spend for A can
- * never block or be mistaken for a spend by B. The legacy account keeps the
- * original filename so an upgrade still settles a pre-existing record.
- * @param {{ env?: NodeJS.ProcessEnv, accountId?: string }} [options]
- * @returns {Promise<{ cardId: string, workspaceId: string, operationId: string, startedAt: number, accountId?: string }|null>}
+ * Read one pending file without interpreting which region/account owns it.
+ * @param {string} path
  */
-export async function readPendingReset({ env = process.env, accountId = LEGACY_ACCOUNT_ID } = {}) {
+async function readPendingFile(path) {
 	try {
-		const raw = await readFile(pendingResetPath(env, accountId), "utf8");
+		const raw = await readFile(path, "utf8");
 		const value = JSON.parse(raw);
 		if (value !== null && typeof value === "object"
 			&& typeof value.cardId === "string" && value.cardId.length > 0
 			&& typeof value.workspaceId === "string" && value.workspaceId.length > 0
 			&& typeof value.operationId === "string" && value.operationId.length > 0) {
-			return {
-				cardId: value.cardId,
-				workspaceId: value.workspaceId,
-				operationId: value.operationId,
-				startedAt: typeof value.startedAt === "number" ? value.startedAt : 0,
-				...(typeof value.accountId === "string" && value.accountId.length > 0 ? { accountId: value.accountId } : {})
-			};
+			return value;
 		}
 	} catch {
 		// no record (or a torn one): treat as no pending spend
@@ -209,33 +199,87 @@ export async function readPendingReset({ env = process.env, accountId = LEGACY_A
 	return null;
 }
 
+/** @param {Record<string, any>} value @param {"global"|"cn"} region @param {string} accountId */
+function pendingRecord(value, region, accountId) {
+	return {
+		cardId: value.cardId,
+		workspaceId: value.workspaceId,
+		operationId: value.operationId,
+		startedAt: typeof value.startedAt === "number" ? value.startedAt : 0,
+		region,
+		accountId: typeof value.accountId === "string" && value.accountId.length > 0 ? value.accountId : accountId
+	};
+}
+
+/**
+ * Read the pending spend record for one region and account; `null` when none
+ * matches. Each account has its own pending record per region, so an unresolved
+ * spend for A can never block or be mistaken for a spend by B. The global
+ * legacy account keeps the original filename, and a pre-0.6 CN record that
+ * upstream 0.5.0 wrote into the single legacy file is still recognised.
+ * @param {{ env?: NodeJS.ProcessEnv, region?: unknown, accountId?: string }} [options]
+ * @returns {Promise<{ cardId: string, workspaceId: string, operationId: string, startedAt: number, region: "global"|"cn", accountId: string }|null>}
+ */
+export async function readPendingReset({ env = process.env, region = "global", accountId = LEGACY_ACCOUNT_ID } = {}) {
+	const normalized = normalizeRegion(region);
+	const own = await readPendingFile(pendingResetPath(env, normalized, accountId));
+	if (own !== null) {
+		const stored = own.region === "cn" ? "cn" : own.region === "global" ? "global" : normalized;
+		if (stored === normalized) return pendingRecord(own, normalized, accountId);
+	}
+	// Upstream 0.5.0 stored a CN pending spend in the single reset-pending.json.
+	// Keep recognising it as the CN legacy account without treating it as global.
+	if (normalized === "cn" && (!accountId || accountId === LEGACY_ACCOUNT_ID)) {
+		const legacy = await readPendingFile(join(dshHome(env), "dsh-opendesign-plus", "reset-pending.json"));
+		if (legacy !== null && legacy.region === "cn") return pendingRecord(legacy, "cn", LEGACY_ACCOUNT_ID);
+	}
+	return null;
+}
+
 /**
  * @param {NodeJS.ProcessEnv} [env]
+ * @param {unknown} [region]
  * @param {string} [accountId]
  */
-export function pendingResetPath(env = process.env, accountId = LEGACY_ACCOUNT_ID) {
+export function pendingResetPath(env = process.env, region = "global", accountId = LEGACY_ACCOUNT_ID) {
+	const normalized = normalizeRegion(region);
 	const base = join(dshHome(env), "dsh-opendesign-plus");
-	if (!accountId || accountId === LEGACY_ACCOUNT_ID) return join(base, "reset-pending.json");
+	const legacy = !accountId || accountId === LEGACY_ACCOUNT_ID;
+	if (normalized === "cn") {
+		if (legacy) return join(base, "reset-pending-cn.json");
+		const safe = String(accountId).replace(/[^A-Za-z0-9_-]/g, "_");
+		return join(base, `reset-pending-cn-${safe}.json`);
+	}
+	if (legacy) return join(base, "reset-pending.json");
 	const safe = String(accountId).replace(/[^A-Za-z0-9_-]/g, "_");
 	return join(base, `reset-pending-${safe}.json`);
 }
 
 /**
- * @param {{ cardId: string, workspaceId: string, operationId: string, startedAt?: number, accountId?: string }} pending
- * @param {{ env?: NodeJS.ProcessEnv, accountId?: string }} [options]
+ * @param {{ cardId: string, workspaceId: string, operationId: string, startedAt?: number, region?: "global"|"cn", accountId?: string }} pending
+ * @param {{ env?: NodeJS.ProcessEnv, region?: unknown, accountId?: string }} [options]
  */
-export async function savePendingReset(pending, { env = process.env, accountId = pending.accountId || LEGACY_ACCOUNT_ID } = {}) {
-	const path = pendingResetPath(env, accountId);
+export async function savePendingReset(pending, { env = process.env, region = pending.region ?? "global", accountId = pending.accountId || LEGACY_ACCOUNT_ID } = {}) {
+	const normalized = normalizeRegion(region);
+	const path = pendingResetPath(env, normalized, accountId);
 	await mkdir(dirname(path), { recursive: true });
-	await writeFile(path, JSON.stringify({ ...pending, accountId, startedAt: pending.startedAt ?? Date.now() }), { encoding: "utf8", mode: 0o600 });
+	await writeFile(path, JSON.stringify({ ...pending, region: normalized, accountId, startedAt: pending.startedAt ?? Date.now() }), { encoding: "utf8", mode: 0o600 });
 }
 
-/** @param {{ env?: NodeJS.ProcessEnv, accountId?: string }} [options] */
-export async function clearPendingReset({ env = process.env, accountId = LEGACY_ACCOUNT_ID } = {}) {
+/** @param {{ env?: NodeJS.ProcessEnv, region?: unknown, accountId?: string }} [options] */
+export async function clearPendingReset({ env = process.env, region = "global", accountId = LEGACY_ACCOUNT_ID } = {}) {
+	const normalized = normalizeRegion(region);
 	try {
-		await unlink(pendingResetPath(env, accountId));
+		await unlink(pendingResetPath(env, normalized, accountId));
 	} catch {
 		// already gone
+	}
+	if (normalized === "cn" && (!accountId || accountId === LEGACY_ACCOUNT_ID)) {
+		const legacyPath = join(dshHome(env), "dsh-opendesign-plus", "reset-pending.json");
+		const legacy = await readPendingFile(legacyPath);
+		if (legacy !== null && legacy.region === "cn") {
+			try { await unlink(legacyPath); } catch { /* already gone */ }
+		}
 	}
 }
 

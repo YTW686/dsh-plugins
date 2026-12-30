@@ -2,22 +2,57 @@
 /**
  * Multi-account registry helpers.
  *
- * A profile that predates multi-account support has one implicit account: the
- * legacy runtime/control key pair plus `accountEmail`/`workspaceId`. That
- * account is materialised lazily as id `legacy` and keeps using the original
- * credential names, so upgrading never asks the user to sign in again and
- * sibling tools that still read `OPENDESIGN_CONTROL_KEY` keep working.
+ * Accounts are grouped into independent pools per OpenDesign region. A profile
+ * that predates multi-account support has one implicit account per region: the
+ * legacy global runtime/control key pair plus `accountEmail`/`workspaceId`, and
+ * the legacy China runtime/control key pair plus `cnAccountEmail`/`cnWorkspaceId`.
+ * Each region materialises its own implicit `legacy` account lazily, keeping
+ * the original credential names so upgrading never asks the user to sign in
+ * again and sibling tools that still read `OPENDESIGN_CONTROL_KEY` keep working.
  *
  * @module dsh-opendesign-plus/accounts
  */
 
 import { randomBytes } from "node:crypto";
+import { normalizeRegion } from "./regions.js";
 
 export const LEGACY_ACCOUNT_ID = "legacy";
 export const LEGACY_RUNTIME_REF = "OPENDESIGN_RUNTIME_KEY";
 export const LEGACY_CONTROL_REF = "OPENDESIGN_CONTROL_KEY";
+export const LEGACY_CN_RUNTIME_REF = "OPENDESIGN_CN_RUNTIME_KEY";
+export const LEGACY_CN_CONTROL_REF = "OPENDESIGN_CN_CONTROL_KEY";
 export const ACCOUNT_ID_RE = /^[A-Za-z0-9_]{1,48}$/;
 export const ENV_REF_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/** Settings fields that hold one region's account pool and routing state. */
+export const REGION_ACCOUNT_FIELDS = Object.freeze({
+	global: Object.freeze({
+		list: "accounts",
+		initialized: "accountsInitialized",
+		routingMode: "routingMode",
+		activeAccountId: "activeAccountId",
+		email: "accountEmail",
+		workspaceId: "workspaceId"
+	}),
+	cn: Object.freeze({
+		list: "cnAccounts",
+		initialized: "cnAccountsInitialized",
+		routingMode: "cnRoutingMode",
+		activeAccountId: "cnActiveAccountId",
+		email: "cnAccountEmail",
+		workspaceId: "cnWorkspaceId"
+	})
+});
+
+/** @param {unknown} region */
+export function accountFields(region) {
+	return REGION_ACCOUNT_FIELDS[/** @type {"global"|"cn"} */ (normalizeRegion(region))];
+}
+
+/** A stable key for state that must never mix two regions or two accounts. */
+export function accountStateKey(region, accountId) {
+	return `${normalizeRegion(region)}:${accountId}`;
+}
 
 /** A fresh opaque account id; safe to embed in an environment-style ref name. */
 export function newAccountId() {
@@ -25,30 +60,41 @@ export function newAccountId() {
 }
 
 /**
- * Credential reference names owned by one account. Only the names are stored in
- * settings; the secret values live in DSH's credentials service.
+ * Credential reference names owned by one account in one region. Only the names
+ * are stored in settings; the secret values live in DSH's credentials service.
  * @param {string} id
+ * @param {unknown} [region]
  * @param {string} [legacyRuntimeRef]
  * @returns {{ apiKeyEnv: string, controlKeyEnv: string }}
  */
-export function refsForAccount(id, legacyRuntimeRef = LEGACY_RUNTIME_REF) {
-	if (id === LEGACY_ACCOUNT_ID) return { apiKeyEnv: legacyRuntimeRef || LEGACY_RUNTIME_REF, controlKeyEnv: LEGACY_CONTROL_REF };
+export function refsForAccount(id, region = "global", legacyRuntimeRef = LEGACY_RUNTIME_REF) {
+	const normalized = normalizeRegion(region);
+	if (id === LEGACY_ACCOUNT_ID) {
+		if (normalized === "cn") return { apiKeyEnv: LEGACY_CN_RUNTIME_REF, controlKeyEnv: LEGACY_CN_CONTROL_REF };
+		return { apiKeyEnv: legacyRuntimeRef || LEGACY_RUNTIME_REF, controlKeyEnv: LEGACY_CONTROL_REF };
+	}
 	const key = String(id).toUpperCase().replace(/[^A-Z0-9_]/g, "_");
+	const prefix = normalized === "cn" ? "OPENDESIGN_PLUS_CN_" : "OPENDESIGN_PLUS_";
 	return {
-		apiKeyEnv: `OPENDESIGN_PLUS_${key}_RUNTIME`,
-		controlKeyEnv: `OPENDESIGN_PLUS_${key}_CONTROL`
+		apiKeyEnv: `${prefix}${key}_RUNTIME`,
+		controlKeyEnv: `${prefix}${key}_CONTROL`
 	};
 }
 
-/** The implicit single account every pre-multi-account profile starts with. */
-export function legacyAccount(config) {
-	const refs = refsForAccount(LEGACY_ACCOUNT_ID, config?.apiKeyEnv);
+/** The implicit single account every pre-multi-account profile starts with in one region. */
+export function legacyAccount(config, region = "global") {
+	const normalized = normalizeRegion(region);
+	const refs = refsForAccount(LEGACY_ACCOUNT_ID, normalized, config?.apiKeyEnv);
 	return {
 		id: LEGACY_ACCOUNT_ID,
 		label: "",
-		email: typeof config?.accountEmail === "string" ? config.accountEmail : "",
+		email: typeof (normalized === "cn" ? config?.cnAccountEmail : config?.accountEmail) === "string"
+			? (normalized === "cn" ? config.cnAccountEmail : config.accountEmail)
+			: "",
 		uid: "",
-		workspaceId: typeof config?.workspaceId === "string" ? config.workspaceId : "",
+		workspaceId: typeof (normalized === "cn" ? config?.cnWorkspaceId : config?.workspaceId) === "string"
+			? (normalized === "cn" ? config.cnWorkspaceId : config.workspaceId)
+			: "",
 		enabled: true,
 		apiKeyEnv: refs.apiKeyEnv,
 		controlKeyEnv: refs.controlKeyEnv,
@@ -57,17 +103,20 @@ export function legacyAccount(config) {
 }
 
 /**
- * The accounts this profile really has. Before the first multi-account write,
- * an empty list means "legacy single account"; after removing the last account
- * `accountsInitialized` is true and the empty list is honoured.
+ * The accounts this profile really has in one region. Before the first
+ * multi-account write in that region, an empty list means "legacy single
+ * account"; after removing the last account the region's initialized flag is
+ * true and the empty list is honoured.
  * @param {Record<string, any>} config
+ * @param {unknown} [region]
  * @returns {Array<Record<string, any>>}
  */
-export function effectiveAccounts(config) {
-	const configured = Array.isArray(config?.accounts) ? config.accounts : [];
+export function effectiveAccounts(config, region = "global") {
+	const fields = accountFields(region);
+	const configured = Array.isArray(config?.[fields.list]) ? config[fields.list] : [];
 	if (configured.length > 0) return configured;
-	if (config?.accountsInitialized === true) return [];
-	return [legacyAccount(config)];
+	if (config?.[fields.initialized] === true) return [];
+	return [legacyAccount(config, region)];
 }
 
 /** @param {Record<string, any>} account */
@@ -76,32 +125,35 @@ export function isLegacyAccount(account) {
 }
 
 /**
- * The first account is the legacy projection (`accountEmail`/`workspaceId`),
- * the default reset-card target for old callers, and the fallback top-level
- * quota entry. Routing priority follows array order too.
+ * The first account is the legacy projection (`accountEmail`/`workspaceId` or
+ * the CN fields), the default reset-card target for old callers, and the
+ * fallback top-level quota entry. Routing priority follows array order too.
  * @param {Record<string, any>} config
+ * @param {unknown} [region]
  */
-export function primaryAccount(config) {
-	return effectiveAccounts(config)[0] ?? null;
+export function primaryAccount(config, region = "global") {
+	return effectiveAccounts(config, region)[0] ?? null;
 }
 
 /**
  * @param {Record<string, any>} config
  * @param {string} id
+ * @param {unknown} [region]
  */
-export function findAccount(config, id) {
+export function findAccount(config, id, region = "global") {
 	if (typeof id !== "string" || id.length === 0) return null;
-	return effectiveAccounts(config).find((account) => account.id === id) ?? null;
+	return effectiveAccounts(config, region).find((account) => account.id === id) ?? null;
 }
 
 /**
- * Validate and normalise the `accounts` settings array. Unknown fields are
- * dropped so a raw settings edit can never persist a key value in config.
+ * Validate and normalise one region's account array. Unknown fields are dropped
+ * so a raw settings edit can never persist a key value in config.
  * @param {unknown} raw
  * @param {Array<{ message: string, path: string[] }>} issues
+ * @param {unknown} [region]
  * @returns {Array<Record<string, any>>}
  */
-export function normalizeAccountList(raw, issues) {
+export function normalizeAccountList(raw, issues, region = "global") {
 	if (raw === undefined || raw === null) return [];
 	if (!Array.isArray(raw)) {
 		issues.push({ message: "expected array", path: ["accounts"] });
@@ -133,7 +185,7 @@ export function normalizeAccountList(raw, issues) {
 			}
 			return value.trim();
 		};
-		const defaults = refsForAccount(id);
+		const defaults = refsForAccount(id, region);
 		const label = text("label");
 		if (label.length > 80) issues.push({ message: "label must be at most 80 characters", path: [`${at}.label`] });
 		const email = text("email");
@@ -165,14 +217,15 @@ export function normalizeAccountList(raw, issues) {
 }
 
 /**
- * Fold one successful device sign-in into the account list. Pure so the
- * upsert rules (explicit re-auth target, same uid/e-mail, filling the legacy
+ * Fold one successful device sign-in into one region's account list. Pure so
+ * the upsert rules (explicit re-auth target, same uid/e-mail, filling the legacy
  * placeholder, or appending) are directly testable without HTTP.
  * @param {Record<string, any>} config
  * @param {{ email?: string, uid?: string, workspaceId?: string, targetAccountId?: string|null, now?: number }} input
+ * @param {unknown} [region]
  */
-export function mergeSignedInAccount(config, input) {
-	const accounts = effectiveAccounts(config).map((account) => ({ ...account }));
+export function mergeSignedInAccount(config, input, region = "global") {
+	const accounts = effectiveAccounts(config, region).map((account) => ({ ...account }));
 	const email = typeof input.email === "string" ? input.email.trim() : "";
 	const uid = typeof input.uid === "string" ? input.uid.trim() : "";
 	const workspaceId = typeof input.workspaceId === "string" ? input.workspaceId.trim() : "";
@@ -198,7 +251,7 @@ export function mergeSignedInAccount(config, input) {
 		return { accounts, account: target, created: false };
 	}
 	const id = newAccountId();
-	const refs = refsForAccount(id);
+	const refs = refsForAccount(id, region);
 	target = { id, label: "", email, uid, workspaceId, enabled: true, ...refs, addedAt: now };
 	accounts.push(target);
 	return { accounts, account: target, created: true };

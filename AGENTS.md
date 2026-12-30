@@ -70,7 +70,8 @@ artifacts/
 | 包 | 版本 | 归档路径（相对仓库根） | 说明 |
 | --- | --- | --- | --- |
 | `dsh-opendesign-plus` | 0.5.0 | `artifacts/packages/dsh-opendesign-plus/0.5.0/` | 多账号账号池版本；历史包，`sourceCommit` 为 `null`；`engines.dsh` 仍是旧范围 `>=0.1.0-rc.8 <0.4.0-0` |
-| `dsh-opendesign-plus` | 0.5.1 | `artifacts/packages/dsh-opendesign-plus/0.5.1/` | DSH 0.4 兼容修复；当前 desktop profile 安装来源 |
+| `dsh-opendesign-plus` | 0.5.1 | `artifacts/packages/dsh-opendesign-plus/0.5.1/` | DSH 0.4 兼容修复；历史安装来源 |
+| `dsh-opendesign-plus` | 0.6.0 | `artifacts/packages/dsh-opendesign-plus/0.6.0/` | 同步上游 0.5.0（国际站/国内站区域支持）+ 按区域多账号账号池；当前 desktop profile 安装来源 |
 
 其他包（`dsh-commandcode-plus`、`dsh-opencode-go-plus`、`dsh-plugin-kit`）尚未在本机打包归档；第一次打包时按同一规则建立 `artifacts/packages/<包目录名>/<版本号>/`。
 

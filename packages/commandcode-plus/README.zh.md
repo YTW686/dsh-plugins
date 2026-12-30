@@ -16,7 +16,7 @@
 
 ## 安装
 
-要求 DSH `0.1.0-rc.8` – `0.3.x` 及 Node.js ≥ 22.19.0。
+要求 DSH `0.1.0-rc.8` – `0.4.x`（已在 `0.4.0-rc.1` 验证）及 Node.js ≥ 22.19.0。
 
 ```bash
 # DSH 命令行（桌面端 / Web 端）
@@ -63,12 +63,12 @@ npm install dsh-commandcode-plus
 
 ## DSH 兼容性
 
-同一 npm 包自动适配两代 DSH 宿主接口（`engines.dsh: ">=0.1.0-rc.8 <0.4.0-0"`，Node.js ≥ 22.19.0）：
+同一 npm 包自动适配两代 DSH 宿主接口（`engines.dsh: ">=0.1.0-rc.8 <0.5.0-0"`，Node.js ≥ 22.19.0）：
 
 | DSH 宿主版本 | 适配行为 |
 | --- | --- |
 | 旧版 Settings（`0.1.0-rc.8` – `0.1.6-alpha.2`） | 通过 `settings.register()` / `installSection()` / `update()` 读写配置，挂载于 `settings.plugin.item` 槽位。 |
-| Loader Config（`0.1.7` – `0.3.x`，已在 `0.2.1-rc.2` 及 `0.3.x` 验证） | 读取 Loader 配置，经 `configEditor` 持久化，适配新版 `credentials` 与 React 19 `plugins.bundle.config`。 |
+| Loader Config（`0.1.7` – `0.4.x`，已在 `0.2.1-rc.2`、`0.3.x` 及 `0.4.0-rc.1` 验证） | 读取 Loader 配置，经 `configEditor` 持久化，适配新版 `credentials` 与 React 19 `plugins.bundle.config`。 |
 
 通过 [`@yumusb/dsh-plugin-kit`](https://www.npmjs.com/package/@yumusb/dsh-plugin-kit) 统一封装凭据校验、图片传输上限与 React 19 兼容逻辑。
 

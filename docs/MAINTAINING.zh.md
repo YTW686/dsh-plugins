@@ -1,7 +1,7 @@
 # 维护与开发习惯
 
 > 适用于本仓库（`YTW686/dsh-plugins`，个人 fork）中的 `packages/opendesign-plus`。
-> 目标：让后续每次优化都能安全地开发、测试、发布和回滚。最后更新：`0.5.1`。
+> 目标：让后续每次优化都能安全地开发、测试、发布和回滚。最后更新：`0.6.0`。
 >
 > **仓库级 AI 强制规则见根目录 [AGENTS.md](../AGENTS.md)**：本地发布包必须按 `artifacts/packages/<包目录名>/<版本号>/` 归档，版本目录只增不改。
 
@@ -44,13 +44,15 @@ git push origin main
 
 | 文件 | 职责 |
 | --- | --- |
-| `packages/opendesign-plus/lib/accounts.js` | 账号注册表、账号 id 与凭据引用生成、`legacy` 迁移、`accountsInitialized` 语义、登录 upsert、安全的前端视图 |
-| `packages/opendesign-plus/lib/pool.js` | 自动/手动选号、会话粘性、失败分类与冷却、额度耗尽判断、`streamWithFailover` 首块前故障转移 |
-| `packages/opendesign-plus/lib/config-schema.js` | 配置默认值与校验：`accounts`、`accountsInitialized`、`routingMode`、`activeAccountId` |
-| `packages/opendesign-plus/lib/adapter.js` | 每次尝试解析该账号的运行时密钥；调用选号器；把配额提示、模型目录资格和失败转移交给 pool |
-| `packages/opendesign-plus/lib/index.js` | 宿主路由：账号管理、登录/移除、按账号凭据与缓存、目录并集、额度与重置卡、聊天命令 |
-| `packages/opendesign-plus/lib/reset-cards.js` | 重置卡列表/使用/结算；按账号隔离待结算文件；`legacy` 沿用旧文件名 |
-| `packages/opendesign-plus/lib/client.js` | 手写的设置卡片与侧边栏 bundle；多账号 UI 在 `accounts !== null` / `data.accounts` 分支，旧响应仍走原单账号渲染 |
+| `packages/opendesign-plus/lib/accounts.js` | 按地区账号注册表（`accounts` / `cnAccounts`）、账号 id 与凭据引用生成、每个地区的 `legacy` 迁移、初始化标志语义、登录 upsert、安全的前端视图 |
+| `packages/opendesign-plus/lib/pool.js` | 自动/手动选号、会话粘性、失败分类与冷却、额度耗尽判断、`streamWithFailover` 首块前故障转移（每个地区独立 pool 实例） |
+| `packages/opendesign-plus/lib/regions.js` | 国际站 / 国内站地区定义、默认网关、控制面地址和凭据引用辅助 |
+| `packages/opendesign-plus/lib/config-schema.js` | 配置默认值与校验：`region`、两地区 baseURL、`models`/`cnModels`、`accounts`/`cnAccounts` 及两套路由字段 |
+| `packages/opendesign-plus/lib/adapter.js` | 读取当前地区的有效配置；每次尝试解析该账号的运行时密钥；调用当前地区 pool；把配额提示、目录资格和失败转移交给 pool |
+| `packages/opendesign-plus/lib/index.js` | 宿主路由：地区切换、按地区/账号的登录与移除、账号管理、目录并集、额度与重置卡、聊天命令；所有缓存按 `region + accountId` 隔离 |
+| `packages/opendesign-plus/lib/reset-cards.js` | 重置卡列表/使用/结算，请求按地区走对应控制面；待结算文件按地区 + 账号隔离；兼容旧 global 文件与上游 0.5.0 的国内站待结算记录 |
+| `packages/opendesign-plus/lib/client.js` | 手写的设置卡片与侧边栏 bundle；地区选择器 + 当前地区账号池 UI；侧边栏按地区展示账号；字典中英文键保持一致 |
+| `packages/opendesign-plus/lib/auth.js` / `catalog.js` / `usage.js` | 上游 0.5.0 的地区感知认证、目录、额度实现；调用时必须传当前 `region`（或对应的 `baseURL`） |
 | `packages/opendesign-plus/docs/DETAIL*.md` | 插件详情页本地化文档，随 npm 包发布，用户可见行为变化时同步更新 |
 | `packages/opendesign-plus/README*.md` | 包级中英文说明；根 README 是 fork 首页 |
 
@@ -59,17 +61,18 @@ git push origin main
 修改相关代码前先读这一节；违反任意一条都需要重新设计并先讨论。
 
 1. **密钥只存 DSH 凭据服务**：配置、日志、错误、HTTP 响应只允许出现引用名和 `*Configured` 布尔值，绝不出现密钥值。
-2. **旧账号兼容**：`legacy` 账号继续使用 `OPENDESIGN_RUNTIME_KEY`（或自定义旧 `apiKeyEnv`）与 `OPENDESIGN_CONTROL_KEY`，旧 `reset-pending.json` 仍归它所有。
-3. **账号隔离**：额度缓存、目录缓存、健康冷却、登录目标、重置卡待结算记录都必须按账号 id 隔离；移除账号只清该账号的凭据与状态。
-4. **重置卡不可逆**：永不自动消耗；必须显式传 `accountId` 并在确认框写明账号；有待结算操作时拒绝移除该账号。
+2. **旧账号兼容**：每个地区的 `legacy` 账号都沿用原引用。国际站使用 `OPENDESIGN_RUNTIME_KEY`（或自定义旧 `apiKeyEnv`）与 `OPENDESIGN_CONTROL_KEY`，继续拥有旧 `reset-pending.json`；国内站使用 `OPENDESIGN_CN_RUNTIME_KEY` 与 `OPENDESIGN_CN_CONTROL_KEY`。上游 0.5.0 的单账号迁移时不得要求重新登录。
+3. **地区 + 账号隔离**：额度缓存、目录缓存、健康冷却、会话粘性、登录目标、重置卡待结算记录都必须按 `region + accountId` 隔离；移除账号只清该账号的凭据与状态。国际站与国内站不共享账号池、不跨地区选号或故障转移。
+4. **重置卡不可逆**：永不自动消耗；必须显式传 `accountId` 并在确认框写明账号；有待结算操作时拒绝移除该账号。待结算记录按地区和账号分别保存，同时兼容旧 global 文件与上游 0.5.0 写入旧文件的国内站记录。
 5. **故障转移边界**：只在尚未向 DSH 输出任何 `text`、`reasoning`、`tool-call` 增量前换号。`usage` 和 `finish` 可以缓冲；一旦 `committed`，失败直接抛出或原样透传，不能拼接两个账号的输出。
 6. **请求级错误不换号**：`INVALID_REQUEST`、`CONTEXT_WINDOW_EXCEEDED`、`ABORTED`、数据策略等请求级错误在所有账号上结果相同，不重试其他账号，也不给账号记冷却。
-7. **手动模式严格固定**：只返回 `activeAccountId` 对应的启用账号，不自动换号，也不为选号读取额度。`activeAccountId` 为空时才回退到第一个启用账号。
-8. **自动模式优先级**：`accounts` 数组顺序就是优先级；会话通过 `sessionId` 粘住；额度窗口剩余为 0、处于冷却或套餐目录不含当前模型时跳过。未知额度保持可用，由运行时错误兜底。
+7. **手动模式严格固定**：只返回当前地区的 `activeAccountId` / `cnActiveAccountId` 对应的启用账号，不自动换号，也不为选号读取额度；为空时才回退到当前地区第一个启用账号。
+8. **自动模式优先级**：当前地区的 `accounts` / `cnAccounts` 数组顺序就是优先级；会话通过 `sessionId` 在当前地区内粘住；额度窗口剩余为 0、处于冷却或套餐目录不含当前模型时跳过。未知额度保持可用，由运行时错误兜底。
 9. **`showUsage: false` 的边界**：仍关闭卡片和侧边栏的 UI 额度读取及后台轮询，但自动选号允许按需读取额度提示（60 秒缓存、超时上限 4 秒）；这一点必须保持文档同步。
-10. **`accountsInitialized` 语义**：为 `false` 且 `accounts` 为空表示尚未迁移的旧单账号；为 `true` 且为空表示用户主动移除了最后一个账号，不能凭空复活 `legacy`。
-11. **数组第一项是旧字段投影**：`accountEmail` / `workspaceId` 顶层字段、默认重置卡目标、旧接口顶层 `quota` 都跟随第一项；重排或移除后要同步更新。
-12. **手写客户端约束**：`lib/client.js` 没有单独构建步骤。字典中英文键必须一致且无未使用键；测试会按 hook 顺序注入状态，新 hook 只能追加，不能插到已有 hook 前面；带生成标记的 CSS 不要手改，主题变化用 `pnpm sync:ui`。
+10. **初始化标志语义**：`accountsInitialized` / `cnAccountsInitialized` 为 `false` 且对应列表为空表示尚未迁移的旧单账号；为 `true` 且为空表示用户主动移除了该地区最后一个账号，不能凭空复活 `legacy`。
+11. **数组第一项是旧字段投影**：国际站的 `accountEmail` / `workspaceId`、国内站的 `cnAccountEmail` / `cnWorkspaceId`、旧接口顶层 `quota`、默认重置卡目标都跟随当前地区第一项；重排或移除后要同步更新。
+12. **地区切换语义**：切换 `region` 时要保存旧地区 `baseURL`（`globalBaseURL` / `cnBaseURL`）、恢复新地区 baseURL、取消进行中的登录、清空并刷新当前地区的模型目录与额度缓存；不得改动另一地区的账号列表、凭据或待结算记录。所有认证/目录/额度/重置卡请求必须携带当前地区，并使用该地区控制面与网关。
+13. **手写客户端约束**：`lib/client.js` 没有单独构建步骤。字典中英文键必须一致且无未使用键；测试会按 hook 顺序注入状态，新 hook 只能追加，不能插到已有 hook 前面；带生成标记的 CSS 不要手改，主题变化用 `pnpm sync:ui`。
 
 ## 5. 常规开发流程
 
@@ -88,14 +91,16 @@ git push origin main
 6. **更新文档**：按下一节判断改哪些文档。
 7. **提交并推送**：提交信息使用 `feat(opendesign-plus): ...`、`fix(opendesign-plus): ...`、`docs: ...`、`chore: ...`。
 
-### 测试地图（0.5.0 基线：OpenDesign Plus 94 项，全仓 295 项）
+### 测试地图（0.6.0 基线：OpenDesign Plus 106 项，全仓 308 项）
 
 | 测试文件 | 覆盖 |
 | --- | --- |
-| `test/accounts.test.js` | 旧账号迁移、引用生成、配置清洗、登录 upsert、移除后重新登录 |
+| `test/accounts.test.js` | 两地区旧账号迁移、地区引用生成、配置清洗、跨地区引用冲突、登录 upsert、移除后重新登录 |
 | `test/pool.test.js` | 优先级、粘性、额度跳过、手动模式、冷却范围、模型目录资格、首块前/后故障转移、中止 |
-| `test/multi-account.test.js` | 双账号统一路由、目录并集、逐账号额度/重置卡、密钥不出接口、启停/排序/移除、登录新增账号、真实 pi-ai SSE 链路故障转移 |
-| `test/client.test.js` | 旧单账号 UI 回归、多账号卡片、手动模式标记、侧边栏逐账号额度与确认框、字典完整性 |
+| `test/multi-account.test.js` | 国际站双账号统一路由、目录并集、逐账号额度/重置卡、密钥不出接口、启停/排序/移除、登录新增账号、真实 pi-ai SSE 链路故障转移 |
+| `test/region.test.js` | 上游 0.5.0 的单账号地区切换、网关/目录/额度/登录地区隔离 |
+| `test/region-multi-account.test.js` | 地区级账号池/路由字段切换、国际站与国内站账号与凭据隔离、上游 0.5.0 单账号迁移、国内站登录写入 CN 凭据与 CN 池 |
+| `test/client.test.js` | 单账号 UI 回归、多账号卡片、手动模式标记、侧边栏逐账号额度与确认框、地区选择器切换、字典完整性 |
 | 其余原有测试 | 单账号行为、目录、认证、重置卡、usage、wire 分类等回归 |
 
 ## 6. README、CHANGELOG、Release 的写法
@@ -107,7 +112,7 @@ git push origin main
 - 纯内部重构或 bug 修复通常不改 README，只写 CHANGELOG。
 - 破坏性变更要在 README 显眼位置写迁移步骤，而不是只藏在 CHANGELOG。
 - 使用相对链接引用仓库文件；不要写 `E:\...`、`C:\Users\...` 等本机路径；不粘贴 token、cookie、邮箱密钥或截图中的敏感信息。
-- 不虚构徽章、CI 状态、Release 下载地址或“真实账号已验证”。当前 0.5.0 的 GitHub Release 尚未发布，README 必须如实标注。
+- 不虚构徽章、CI 状态、Release 下载地址或“真实账号已验证”。当前 0.6.0 的 GitHub Release 尚未发布，README 必须如实标注。
 - 包级 `README.md` 保持英文、`README.zh.md` 保持中文并互相链接；npm 用户看包级文档，GitHub 访客看根文档。
 - 新增截图放 `docs/images/`，用相对路径引用；UI 改了再同步截图。
 
@@ -125,7 +130,7 @@ git push origin main
 
 ## 7. 版本发布清单
 
-以发布 `0.5.0` 为例，后续每个版本按同样顺序执行：
+以发布 `0.6.0` 为例，后续每个版本按同样顺序执行：
 
 1. **确认在功能分支且工作区干净**，全量测试通过。
 2. **升版本号**：`packages/opendesign-plus/package.json` 的 `version` 改为新的语义化版本。
@@ -143,10 +148,10 @@ git push origin main
 7. **提交、推送、合并**：文档和版本改动与代码同一提交或相邻提交；先推功能分支，再快进合并并推送 `main`。
 8. **发布 GitHub Release**（尚未执行，需要确认后再做）：
    ```powershell
-   gh release create opendesign-plus-v0.5.1 artifacts/packages/dsh-opendesign-plus/0.5.1/dsh-opendesign-plus-0.5.1.tgz --target main --title "dsh-opendesign-plus 0.5.1（DSH 0.4 兼容修复）" --notes-file <发布说明文件>
+   gh release create opendesign-plus-v0.6.0 artifacts/packages/dsh-opendesign-plus/0.6.0/dsh-opendesign-plus-0.6.0.tgz --target main --title "dsh-opendesign-plus 0.6.0（区域支持 + 按区域多账号池）" --notes-file <发布说明文件>
    ```
 9. **本地安装新包并重启 DSH**（见下一节）。
-10. **发布后验证**：卡片显示版本对应功能、旧账号免登录、添加第二个账号、额度/重置卡逐账号展示、自动模式实际请求走预期账号。
+10. **发布后验证**：卡片显示版本对应功能、旧账号免登录、国际站/国内站地区切换、每个地区添加第二个账号、额度/重置卡逐账号展示、自动模式实际请求走预期账号、国内站登录只写 CN 凭据。
 11. **不要忘记**：真实第二账号实测后，把结果补进 README“当前状态”，必要时调整 `lib/pool.js` 的失败分类并补测试。
 
 ## 8. 本地安装、验证与回滚
@@ -193,8 +198,8 @@ pnpm install --frozen-lockfile
 pnpm -r test
 ```
 
-- 冲突高发文件：`lib/index.js`、`lib/adapter.js`、`lib/client.js`、`lib/config-schema.js`、`package.json`、`CHANGELOG.md`。
-- 合并后必须确认旧单账号路径、多账号路径和 UI 双分支都通过测试；不要只跑新增测试。
+- 冲突高发文件：`lib/index.js`、`lib/adapter.js`、`lib/client.js`、`lib/config-schema.js`、`lib/reset-cards.js`、`lib/auth.js`、`lib/catalog.js`、`lib/usage.js`、`regions.js`、`package.json`、`CHANGELOG.md`。
+- 合并后必须确认旧单账号路径、国际站/国内站地区切换、每个地区的多账号池和 UI 双分支都通过测试；不要只跑新增测试。所有按账号的状态必须按 `region + accountId` 隔离，校验跨地区凭据引用冲突，并保留 `legacy` / CN 旧引用与待结算文件兼容。
 - 更新根 README 的“上游基线”和差异表；如果上游也实现了多账号，评估是切换回上游还是保留本 fork 的增强。
 - 不要直接用 npm 上的上游新版覆盖本地安装，否则多账号功能会消失。
 - 如果 GitHub 页面提示 “Sync fork”，它只同步默认分支；同步后仍需在本地把 `upstream/main` 合入你的 `main` 并处理冲突。

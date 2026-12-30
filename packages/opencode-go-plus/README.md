@@ -16,7 +16,7 @@ A standalone **OpenCode GO** LLM provider plugin for **DeepSeek Harness (DSH)**.
 
 ## Installation
 
-Requires DSH `0.1.0-rc.8` – `0.3.x` and Node.js ≥ 22.19.0.
+Requires DSH `0.1.0-rc.8` – `0.4.x` (verified on `0.4.0-rc.1`) and Node.js ≥ 22.19.0.
 
 ```bash
 # DSH CLI (Desktop or Web)
@@ -56,12 +56,12 @@ Restart DSH after installation so the plugin card and sidebar widget load.
 
 ## DSH compatibility
 
-One package supports both DSH configuration generations (`engines.dsh: ">=0.1.0-rc.8 <0.4.0-0"`, Node.js ≥ 22.19.0):
+One package supports both DSH configuration generations (`engines.dsh: ">=0.1.0-rc.8 <0.5.0-0"`, Node.js ≥ 22.19.0):
 
 | DSH host | Configuration behavior |
 | --- | --- |
 | Legacy Settings (`0.1.0-rc.8` through `0.1.6-alpha.2`) | Uses `settings.register()` / `installSection()` / `update()` and renders via `settings.plugin.item`. |
-| Loader Config (`0.1.7-alpha.1`, `0.1.7-alpha.2`, and `0.2.x` / `0.3.x`, verified on `0.2.1-rc.2` and `0.3.x`) | Reads Loader Config, persists edits through `configEditor`, uses host `credentials` (`grant` / secret store), and renders via `plugins.bundle.config` on React 19. |
+| Loader Config (`0.1.7-alpha.1`, `0.1.7-alpha.2`, and `0.2.x` / `0.3.x` / `0.4.x`, verified on `0.2.1-rc.2`, `0.3.x`, and `0.4.0-rc.1`) | Reads Loader Config, persists edits through `configEditor`, uses host `credentials` (`grant` / secret store), and renders via `plugins.bundle.config` on React 19. |
 
 Cross-version compatibility shims live in [`@yumusb/dsh-plugin-kit`](https://www.npmjs.com/package/@yumusb/dsh-plugin-kit).
 

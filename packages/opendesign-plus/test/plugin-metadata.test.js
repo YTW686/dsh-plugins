@@ -71,7 +71,7 @@ test("package publishes DSH-localized OpenDesign metadata", async () => {
 	assert.match(import.meta.resolve("dsh-opendesign-plus/locale/zh.json"), /locale\/zh\.json$/);
 });
 
-test("declared DSH range accepts 0.4.0-alpha.1 and still excludes 0.5.0", async () => {
+test("declared DSH range accepts 0.4.0 alpha and rc releases and still excludes 0.5.0", async () => {
 	const manifest = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
 	const range = manifest.engines.dsh;
 	const match = /^>=(\S+) <(\S+)$/.exec(range);
@@ -80,6 +80,8 @@ test("declared DSH range accepts 0.4.0-alpha.1 and still excludes 0.5.0", async 
 	const upper = match[2];
 	assert.ok(compareVersions("0.4.0-alpha.1", lower) >= 0, `0.4.0-alpha.1 must satisfy ${range}`);
 	assert.ok(compareVersions("0.4.0-alpha.1", upper) < 0, `0.4.0-alpha.1 must satisfy ${range}`);
+	assert.ok(compareVersions("0.4.0-rc.1", lower) >= 0, `0.4.0-rc.1 must satisfy ${range}`);
+	assert.ok(compareVersions("0.4.0-rc.1", upper) < 0, `0.4.0-rc.1 must satisfy ${range}`);
 	assert.ok(compareVersions("0.3.0-rc.2", lower) >= 0 && compareVersions("0.3.0-rc.2", upper) < 0, "older supported hosts stay accepted");
 	assert.ok(compareVersions("0.5.0-alpha.1", upper) >= 0, "the next minor line stays outside the declared range");
 });

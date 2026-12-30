@@ -25,7 +25,9 @@
  * @module dsh-opendesign-plus/auth
  */
 
-/** The Vela control plane (plan, wallet, windows, workspace, sign-in). */
+import { controlApiOrigin, normalizeRegion } from "./regions.js";
+
+/** The global Vela control plane (kept exported for compatibility). */
 export const CONTROL_API_ORIGIN = "https://amr-api.open-design.ai";
 
 /** What the sign-in says it is, as `vela login` does. */
@@ -76,10 +78,10 @@ export function normalizeDeviceStart(body) {
  * Open a device authorization. `host` is this computer's name, exactly as
  * `vela login` sends it (the OS hostname); the control plane records it on
  * the approval page so the user can recognise the machine.
- * @param {{ fetchImpl?: typeof fetch, hostname?: string, timeoutMs?: number }} [options]
+ * @param {{ fetchImpl?: typeof fetch, hostname?: string, timeoutMs?: number, region?: unknown }} [options]
  * @returns {Promise<{ deviceId: string, deviceSecret: string, userCode: string, activationUrl: string, interval: number, expiresAt: number }>}
  */
-export async function startDeviceAuthorization({ fetchImpl = fetch, hostname, timeoutMs = 20000 } = {}) {
+export async function startDeviceAuthorization({ fetchImpl = fetch, hostname, timeoutMs = 20000, region = "global" } = {}) {
 	let name = "";
 	try {
 		const { hostname: osHostname } = await import("node:os");
@@ -88,7 +90,7 @@ export async function startDeviceAuthorization({ fetchImpl = fetch, hostname, ti
 		name = "";
 	}
 	if (!name) throw new Error("the computer's hostname could not be read for the sign-in");
-	const res = await fetchImpl(`${CONTROL_API_ORIGIN}/api/v1/cli/device-authorizations`, {
+	const res = await fetchImpl(`${controlApiOrigin(normalizeRegion(region))}/api/v1/cli/device-authorizations`, {
 		method: "POST",
 		headers: {
 			accept: "application/json",
@@ -114,12 +116,12 @@ export async function startDeviceAuthorization({ fetchImpl = fetch, hostname, ti
  * reject and the caller may simply poll again. Expiry, refusal and denial are
  * terminal and say why.
  * @param {{ deviceId: string, deviceSecret: string }} device
- * @param {{ fetchImpl?: typeof fetch, timeoutMs?: number }} [options]
+ * @param {{ fetchImpl?: typeof fetch, timeoutMs?: number, region?: unknown }} [options]
  * @returns {Promise<{ state: "pending" } | { state: "approved", runtimeKey: string, controlKey: string, email: string, uid: string, accountId: string } | { state: "expired"|"denied"|"error", error: string }>}
  */
-export async function pollDeviceAuthorization(device, { fetchImpl = fetch, timeoutMs = 20000 } = {}) {
+export async function pollDeviceAuthorization(device, { fetchImpl = fetch, timeoutMs = 20000, region = "global" } = {}) {
 	const res = await fetchImpl(
-		`${CONTROL_API_ORIGIN}/api/v1/cli/device-authorizations/${encodeURIComponent(device.deviceId)}/token`,
+		`${controlApiOrigin(normalizeRegion(region))}/api/v1/cli/device-authorizations/${encodeURIComponent(device.deviceId)}/token`,
 		{
 			method: "POST",
 			headers: { accept: "application/json", "content-type": "application/json", "user-agent": USER_AGENT },
@@ -152,11 +154,11 @@ export async function pollDeviceAuthorization(device, { fetchImpl = fetch, timeo
  * key. `activeWorkspaceId` is the one billing/allowance reads use (magpie's
  * plugin reads it the same way); `workspaceId` is what the console currently
  * has selected and serves as a fallback.
- * @param {{ controlKey: string, fetchImpl?: typeof fetch, timeoutMs?: number }} input
+ * @param {{ controlKey: string, fetchImpl?: typeof fetch, timeoutMs?: number, region?: unknown }} input
  * @returns {Promise<{ id: string, activeId: string, selectedId: string, tier: string }>}
  */
-export async function fetchCurrentWorkspace({ controlKey, fetchImpl = fetch, timeoutMs = 20000 }) {
-	const res = await fetchImpl(`${CONTROL_API_ORIGIN}/api/v1/workspaces/current`, {
+export async function fetchCurrentWorkspace({ controlKey, fetchImpl = fetch, timeoutMs = 20000, region = "global" }) {
+	const res = await fetchImpl(`${controlApiOrigin(normalizeRegion(region))}/api/v1/workspaces/current`, {
 		headers: { accept: "application/json", authorization: `Bearer ${controlKey}`, "user-agent": USER_AGENT },
 		signal: AbortSignal.timeout(timeoutMs)
 	});

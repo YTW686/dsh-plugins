@@ -181,9 +181,9 @@ export class OpenDesignAdapter extends LlmAdapter {
 		if (route !== config.providerRoute) {
 			throw new LlmError(`route "${route}" is not served by this adapter`, "INVALID_REQUEST");
 		}
-		const pool = this.dependencies.pool;
+		const pool = typeof this.dependencies.pool === "function" ? this.dependencies.pool() : this.dependencies.pool;
 		const mode = config.routingMode === "manual" ? "manual" : "auto";
-		const accounts = effectiveAccounts(config);
+		const accounts = Array.isArray(config.accounts) ? config.accounts : effectiveAccounts(config, config.region);
 		const enabled = accounts.filter((account) => account.enabled !== false);
 		let quotas = new Map();
 		if (mode === "auto" && enabled.length > 0 && typeof this.dependencies.loadPoolQuotas === "function") {

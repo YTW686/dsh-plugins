@@ -1,5 +1,16 @@
 # dsh-opendesign-plus
 
+## 0.6.0
+
+### Minor Changes
+
+- Merge upstream `dsh-opendesign-plus 0.5.0`: international and China region support (region selector, isolated regional credential slots, account metadata, gateway URLs, model selections/catalogs and quota/reset-card state; domestic auth/control/gateway/catalog endpoints for `go.opendesign.cn`; shared config schema extended with multiple validated model arrays), upstream DSH `0.4.0-rc.1` compatibility, and `@yumusb/dsh-plugin-kit 0.4.0`.
+- Make the multi-account pool per region: global and China each have independent account lists (`accounts` / `cnAccounts`), routing mode, active account, model catalog union, quota caches, login targets, pool health/session bindings and reset-card pending records. Switching regions never mixes pools and never fails over across regions.
+- Migration: an existing single account per region becomes that region's implicit `legacy` member with its original metadata and credential references, so no re-login is required. Global keeps `OPENDESIGN_RUNTIME_KEY` / `OPENDESIGN_CONTROL_KEY`; China keeps `OPENDESIGN_CN_RUNTIME_KEY` / `OPENDESIGN_CN_CONTROL_KEY`. Existing fork 0.5.1 global `accounts` arrays keep their stored references. Additional accounts use `OPENDESIGN_PLUS_<ID>_*` (global) or `OPENDESIGN_PLUS_CN_<ID>_*` (China), with credential references validated as unique across both pools.
+- Automatic routing keeps sessions sticky within the current region and fails over only before the first output chunk; manual mode pins one account in the current region. Usage, reset-card lists and spending operate on the current region and account; pending reset records are isolated per region and account while legacy/upstream pending files remain settleable. Reset cards are never spent automatically and always require an explicit account and confirmation.
+- The card adds a region selector and shows only the selected region's account pool; the sidebar labels the region and lists that region's accounts. API responses report the active `region`.
+- Update the English and Chinese README and DETAIL documents, add regression tests for region-aware account pools, migration and segment isolation, and keep the DSH range regression test covering `0.4.0-alpha.1` and `0.4.0-rc.1`.
+
 ## 0.5.1
 
 ### Patch Changes

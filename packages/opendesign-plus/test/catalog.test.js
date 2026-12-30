@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+	CN_PLANS_URL,
 	datedSnapshotBase,
+	fetchPlans,
 	mergeCatalog,
 	normalizeLiveModel,
 	prettifyId,
@@ -178,4 +180,37 @@ test("servedEntries distinguishes an unset catalog from an empty explicit pick",
 	assert.deepEqual(servedEntries([], "catalog", ["a", "b"]).map((entry) => entry.id), ["a", "b"]);
 	assert.deepEqual(servedEntries([], "selected", ["a", "b"]), []);
 	assert.deepEqual(servedEntries([{ id: "b" }], "catalog", ["a", "b"]).map((entry) => entry.id), ["b"]);
+});
+
+test("domestic fetchPlans maps the public go-plans catalog into names, kinds and tiers", async () => {
+	const seen = [];
+	const payload = {
+		plans: [
+			{ tier: "go", models: [{ publicModelId: "public_model_deepseek_v4_1_flash", slug: "deepseek-v4-1-flash", name: "DeepSeek V4.1 Flash 1214", type: "llm" }] },
+			{ tier: "plus", models: [
+				{ publicModelId: "public_model_deepseek_v4_1_flash", slug: "deepseek-v4-1-flash", name: "DeepSeek V4.1 Flash 1214", type: "llm" },
+				{ publicModelId: "public_model_seedream_5_5", slug: "seedream-5-5", name: "Seedream 5.5", type: "image" }
+			] }
+		]
+	};
+	const result = await fetchPlans({
+		region: "cn",
+		fetchImpl: async (url) => { seen.push(String(url)); return { ok: true, status: 200, json: async () => payload }; }
+	});
+	assert.deepEqual(seen, [CN_PLANS_URL]);
+	assert.equal(result.error, null);
+	const flash = result.models.get(squashId("deepseek-v4.1-flash"));
+	assert.equal(flash.name, "DeepSeek V4.1 Flash 1214");
+	assert.equal(flash.kind, "text");
+	assert.equal(flash.tierAvailability.go.available, true);
+	assert.equal(flash.tierAvailability.plus.available, true);
+	assert.equal(result.models.get(squashId("seedream-5-5")).kind, "image");
+	const merged = mergeCatalog([
+		liveRow({ id: "deepseek-v4.1-flash", max_completion_tokens: 128000 }),
+		liveRow({ id: "seedream-5-5", architecture: { input_modalities: ["text"], output_modalities: ["image"] } })
+	], result.models);
+	assert.deepEqual(merged.liveIds, ["deepseek-v4.1-flash"]);
+	assert.deepEqual(merged.mediaIds, ["seedream-5-5"]);
+	assert.equal(merged.catalog.get("deepseek-v4.1-flash").name, "DeepSeek V4.1 Flash 1214");
+	assert.equal(merged.catalog.get("deepseek-v4.1-flash").creditMultiplier, undefined);
 });

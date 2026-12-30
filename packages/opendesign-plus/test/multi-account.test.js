@@ -317,7 +317,7 @@ test("manual mode and an unconfirmed reset operation guard against silently spen
 		assert.equal(manual.json.ok, true);
 		assert.equal(manual.json.routingMode, "manual");
 		assert.equal(manual.json.activeAccountId, "acc_b");
-		const manualCandidates = adapter.dependencies.pool.candidates({
+		const manualCandidates = adapter.dependencies.pool().candidates({
 			accounts: h.settingsData[NS].accounts,
 			mode: "manual",
 			activeAccountId: h.settingsData[NS].activeAccountId
